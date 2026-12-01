@@ -1,0 +1,30 @@
+
+<integration>
+  <name>custom-discord</name>
+  <api_key>wazuh</api_key>
+  <hook_url>https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN</hook_url>
+  <level>8</level>
+  <alert_format>json</alert_format>
+</integration>
+
+<integration>
+  <name>custom-discord</name>
+  <api_key>odoo</api_key>
+  <hook_url>https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN</hook_url>
+  <level>8</level>
+  <alert_format>json</alert_format>
+</integration>
+
+<integration>
+  <name>custom-discord</name>
+  <api_key>ping</api_key>
+  <hook_url>https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN</hook_url>
+  <level>13</level>
+  <alert_format>json</alert_format>
+</integration>
+
+<integration>
+  <name>custom-email</name>
+  <level>10</level>
+  <alert_format>json</alert_format>
+</integration>
