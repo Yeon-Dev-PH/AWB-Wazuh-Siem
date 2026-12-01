@@ -1,1 +1,5 @@
-
+Timestamp,Event,Ticket_ID,Rule_ID,Level,Description,Agent,Source_IP,Status,Batch_ID
+2026-11-27T03:05:12,SENT,AWB-2026-0001,100201,13,"TEST: Reverse shell detected on compromised host",agent1,203.0.113.10,New,
+2026-11-27T03:06:05,SENT,AWB-2026-0002,100202,14,"TEST: Ransomware-pattern file encryption activity",agent2,203.0.113.20,New,
+2026-11-27T03:07:47,SUPPRESSED,AWB-2026-0003,100203,11,"TEST: Multiple failed SSH logins followed by success",agent1,203.0.113.10,New,
+2026-11-27T03:09:00,BATCH_SENT,AWB-2026-0004,BATCH,,"3 alerts (2 critical, 1 high) in 15-minute window",agent1,,,AWB-2026-0004
