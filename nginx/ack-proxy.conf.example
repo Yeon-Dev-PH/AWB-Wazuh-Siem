@@ -1,1 +1,15 @@
 
+server {
+    listen 8443 ssl;
+    server_name your-ack-domain.duckdns.org;
+
+    ssl_certificate     /etc/ssl/awb/fullchain.pem;
+    ssl_certificate_key /etc/ssl/awb/key.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8001;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
