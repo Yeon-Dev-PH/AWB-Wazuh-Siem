@@ -1,0 +1,12 @@
+*.pem
+*.key
+.env
+ansible_key
+ansible_key.pub
+inventory.ini
+ticket_log.csv
+ticket_log.json
+AWB_VAPT_Report*.pdf
+__pycache__/
+*.pyc
+.DS_Store
