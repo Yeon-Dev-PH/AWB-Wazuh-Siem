@@ -1,0 +1,62 @@
+<!-- Local Decoders -->
+
+<!-- Modify it at your will. -->
+<!-- Copyright (C) 2015, Wazuh Inc. -->
+
+<!--
+  - Allowed static fields:
+  - location   - where the log came from (only on FTS)
+  - srcuser    - extracts the source username
+  - dstuser    - extracts the destination (target) username
+  - user       - an alias to dstuser (only one of the two can be used)
+  - srcip      - source ip
+  - dstip      - dst ip
+  - srcport    - source port
+  - dstport    - destination port
+  - protocol   - protocol
+  - id         - event id
+  - url        - url of the event
+  - action     - event action (deny, drop, accept, etc)
+  - status     - event status (success, failure, etc)
+  - extra_data - Any extra data
+-->
+
+<decoder name="local_decoder_example">
+    <program_name>local_decoder_example</program_name>
+</decoder>
+
+<decoder name="odoo">
+  <prematch type="pcre2">odoo\.\S+: </prematch>
+</decoder>
+<decoder name="odoo-login-failed">
+  <parent>odoo</parent>
+  <prematch offset="after_parent" type="pcre2">Login failed for db:</prematch>
+  <regex offset="after_prematch" type="pcre2">(\S+) login:(.+) from (\S+)\s*$</regex>
+  <order>db,dstuser,srcip</order>
+</decoder>
+
+<decoder name="odoo-login-success">
+  <parent>odoo</parent>
+  <prematch offset="after_parent" type="pcre2">Login successful for db:</prematch>
+  <regex offset="after_prematch" type="pcre2">(\S+) login:(.+) from (\S+)\s*$</regex>
+  <order>db,dstuser,srcip</order>
+</decoder>
+<decoder name="postgresql">
+  <prematch type="pcre2">^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} UTC</prematch>
+</decoder>
+
+<decoder name="postgresql-auth-failed">
+  <parent>postgresql</parent>
+  <prematch type="pcre2">FATAL:\s+password authentication failed for user</prematch>
+  <regex type="pcre2">\] (\S+)@(\S+) FATAL</regex>
+  <order>dstuser,db</order>
+  <use_own_name>yes</use_own_name>
+</decoder>
+
+<decoder name="postgresql-auth-success">
+  <parent>postgresql</parent>
+  <prematch type="pcre2">LOG:\s+connection authorized:</prematch>
+  <regex type="pcre2">user=(\S+) database=(\S+)</regex>
+  <order>dstuser,db</order>
+  <use_own_name>yes</use_own_name>
+</decoder>
