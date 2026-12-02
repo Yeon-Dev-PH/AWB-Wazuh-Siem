@@ -10,35 +10,41 @@ rather than left undocumented.
   from the OS image itself, not from Wazuh or the custom pipeline. Patching
   was deprioritized for this PoC in favor of detection/alerting coverage;
   flagged here as the next hardening pass for a production rollout.
-- **No GCP Cloud Audit Log ingestion into Wazuh.** Wazuh currently covers
+- **No GCP Cloud Audit Log ingestion into Wazuh yet.** Wazuh currently covers
   host-level logs (auth, syscheck, Suricata, Odoo/PostgreSQL) but not GCP's
   own control-plane audit trail (IAM changes, firewall rule edits, instance
-  starts/stops). A production deployment should forward these via a GCP
-  logging sink.
+  starts/stops). **Status: planned, to be added in a future iteration** —
+  not implemented in this PoC.
 - **Dashboard/ack-server access relies on IP allowlisting + nginx/TLS**,
-  not application-level auth (no login wall in front of `/export`). Acceptable
-  for a single-admin PoC behind a firewall; would need real authentication
-  before wider rollout.
+  not application-level auth on every endpoint. Acceptable for a
+  single-admin PoC behind a firewall; would need broader authentication
+  review before wider rollout.
 
 ## In Progress
 
-- **Ansible automation** — playbook exists and idempotency has been verified
-  on both agents, but it required resolving a GCP OS Login / SSH key
-  propagation issue first (manual `authorized_keys` edits are ignored while
-  OS Login is active; keys must be registered via `gcloud compute os-login
-  ssh-keys add` or OS Login disabled per-instance). Status: working, limited
-  task coverage so far — not yet expanded to full configuration management
-  of Wazuh/agent settings.
+- **Ansible automation** — SSH connectivity is resolved and confirmed
+  working: Ansible is installed on the Wazuh Manager (W. Server) and
+  successfully connects to both Agent1 and Agent2. **Not yet integrated
+  into actual Wazuh/agent configuration management** — currently limited
+  to connectivity and an idempotency test playbook; full task coverage
+  (managing real Wazuh/agent settings via playbook) is pending.
+- **Odoo hardening checklist** (`docs/odoo-hardening.md`) — drafted based
+  on the detection rules already in place; still to be verified line-by-line
+  against the actual Odoo/Agent1 configuration.
+
+## Known Gaps
+
+- **Infisical `ENCRYPTION_KEY` / `AUTH_SECRET` have NOT been rotated** from
+  their original values. This is an open action item — both should be
+  regenerated and the service restarted before this PoC is considered
+  hardened (see `docs/infisical-secrets-manager.md`).
+
+## Resolved
+
+- **Wazuh package versions** — `wazuh-manager`, `wazuh-indexer`, and
+  `wazuh-dashboard` have all been upgraded to 4.14.11.
 - **`send_summary.py` batch scheduling** — now managed via a systemd timer
-  (see `deploy/`), running every 15 minutes; confirm it is enabled and
-  active on the live server.
-
-## Secrets Management (Agent2 / Infisical PoC)
-
-- Self-hosted, loopback-only, SSH-tunnel access, MFA enabled — see
-  `docs/infisical-secrets-manager.md`.
-- **Known gap:** `ENCRYPTION_KEY` / `AUTH_SECRET` should be confirmed rotated
-  away from template/default values before this is used beyond PoC scope.
+  (see `deploy/`), running every 15 minutes.
 
 ## VAPT Findings (see `docs/vapt-summary.md`)
 
@@ -53,3 +59,5 @@ rather than left undocumented.
 - Automated patch management pipeline for the underlying OS.
 - Formal SOC/24-7 monitoring — this is a detection and alerting PoC, not a
   staffed SOC.
+- The ticket-log-history dashboard's own auth/session layer (`ack_ui.py`)
+  — set aside for now, to be added once its source is reviewed.
