@@ -1,0 +1,241 @@
+<!-- Local rules -->
+
+<!-- Modify it at your will. -->
+<!-- Copyright (C) 2015, Wazuh Inc. -->
+
+<!-- Example -->
+<group name="local,syslog,sshd,">
+
+  <!--
+  Dec 10 01:02:02 host sshd[1234]: Failed none for root from 1.1.1.1 port 1066 ssh2
+  -->
+  <rule id="100001" level="5">
+    <if_sid>5716</if_sid>
+    <srcip>1.1.1.1</srcip>
+    <description>sshd: authentication failed from IP 1.1.1.1.</description>
+    <group>authentication_failed,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+</group>
+
+<group name="virustotal,">
+  <rule id="100092" level="12">
+    <if_sid>657</if_sid>
+    <match>Successfully removed threat</match>
+    <description>$(parameters.program) removed threat located at $(parameters.alert.data.virustotal.source.file)</description>
+  </rule>
+
+  <rule id="100093" level="12">
+    <if_sid>657</if_sid>
+    <match>Error removing threat</match>
+    <description>Error removing threat located at $(parameters.alert.data.virustotal.source.file)</description>
+  </rule>
+</group>
+
+<group name="local,suricata,threat_intel,">
+  <rule id="100100" level="8">
+    <if_sid>86601</if_sid>
+    <field name="alert.signature" type="pcre2">(?i)ET (DROP|CINS|COMPROMISED)|Dshield</field>
+    <description>Suricata: Threat intelligence match - $(alert.signature)</description>
+    <group>threat_intel,</group>
+  </rule>
+</group>
+
+<group name="local,odoo,">
+  <rule id="100200" level="5">
+    <if_sid>2501</if_sid>
+    <decoded_as>odoo</decoded_as>
+    <match>res_users: Login failed for db:</match>
+    <description>Odoo: failed login for user $(dstuser) from $(srcip)</description>
+    <group>authentication_failed,</group>
+  </rule>
+  <rule id="100201" level="10" frequency="5" timeframe="120">
+    <if_matched_sid>100200</if_matched_sid>
+    <same_source_ip />
+    <description>Odoo: multiple failed logins from $(srcip) (brute force)</description>
+    <group>authentication_failures,</group>
+  </rule>
+  <rule id="100210" level="10">
+    <if_sid>530</if_sid>
+    <match>ossec: output: 'odoo-containers'</match>
+    <check_diff />
+    <description>Odoo: running container list changed (a container stopped or started)</description>
+  </rule>
+</group>
+
+<group name="local,web,sql_injection,">
+  <rule id="100220" level="10">
+    <if_sid>31103</if_sid>
+    <description>nginx: SQL injection attempt from $(srcip)</description>
+  </rule>
+</group>
+<group name="odoo,sql_injection,">
+  <rule id="100250" level="12">
+    <if_sid>100200</if_sid>
+    <match type="pcre2">(?i)('|--|;--|\bOR\b.{0,10}=|\bUNION\b|\bSELECT\b|\bDROP\b|\bINSERT\b|\bSLEEP\b|\bBENCHMARK\b|\bWAITFOR\b|0x[0-9a-f]{2,})</match>
+    <description>Possible SQL injection attempt in Odoo login field</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+  </rule>
+</group>
+
+<group name="local,odoo,authentication_success,">
+  <rule id="100202" level="3">
+    <decoded_as>odoo</decoded_as>
+        <match>res_users: Login successful for db:</match>
+    <description>Odoo: successful login for user $(dstuser) from $(srcip)</description>
+    <group>authentication_success,</group>
+  </rule>
+</group>
+
+<group name="odoo,weak_credentials,">
+  <rule id="100260" level="14">
+    <if_sid>100202</if_sid>
+    <match type="pcre2">(?i)login:(admin|administrator|root|demo|test|password|superadmin)( |$| from)</match>
+    <description>Odoo: successful login using a known default/weak username ($(dstuser)) from $(srcip)</description>
+    <mitre>
+      <id>T1078</id>
+    </mitre>
+  </rule>
+</group>
+
+<group name="odoo,rce_attempt,">
+  <rule id="100270" level="15">
+    <if_sid>31100,31108</if_sid>
+    <url>/web/dataset/call_kw/ir.actions.server/run</url>
+    <description>Possible RCE attempt via Odoo ir.actions.server execution endpoint</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+  </rule>
+</group>
+
+<group name="odoo,exposed_endpoint,">
+  <rule id="100271" level="13">
+    <if_sid>31100,31108</if_sid>
+    <url>/web/database/manager|/web/database/selector</url>
+    <description>Access attempt to Odoo database manager (should never be reachable)</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+  </rule>
+</group>
+
+<group name="odoo,idor,">
+  <rule id="100272" level="11">
+    <if_sid>31100,31108</if_sid>
+    <url>ir.config_parameter</url>
+    <description>Possible IDOR attempt - read access to ir.config_parameter via call_kw</description>
+    <mitre>
+      <id>T1552</id>
+    </mitre>
+  </rule>
+</group>
+
+<group name="nginx,rate_limit,">
+  <rule id="100279" level="5">
+    <if_sid>31100,31108</if_sid>
+    <id>^503</id>
+    <description>nginx: 503 rate-limit response (single event)</description>
+  </rule>
+  <rule id="100280" level="10" frequency="10" timeframe="60">
+    <if_matched_sid>100279</if_matched_sid>
+    <same_source_ip />
+    <description>nginx: repeated 503 rate-limit throttling from $(srcip) (possible brute force/scan)</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+  </rule>
+</group>
+
+<group name="odoo,data_exfiltration,">
+  <rule id="100281" level="11">
+    <if_sid>31100,31108</if_sid>
+    <url>res.users::search_read|payslip.line</url>
+    <description>Possible bulk data export attempt (user enumeration or salary data)</description>
+    <mitre>
+      <id>T1530</id>
+    </mitre>
+  </rule>
+</group>
+
+<group name="odoo,privilege_escalation,">
+  <rule id="100282" level="13">
+    <if_sid>31100,31108</if_sid>
+    <url>res.users</url>
+    <match>call_kw/res.users/create</match>
+    <description>Possible new admin/privileged user creation attempt</description>
+    <mitre>
+      <id>T1136</id>
+    </mitre>
+  </rule>
+</group>
+
+<group name="local,odoo,authentication_success,">
+  <rule id="100290" level="15">
+    <if_sid>100260</if_sid>
+    <list field="srcip" lookup="not_match_key">etc/lists/known_admin_ips</list>
+    <description>Odoo: admin-level login ($(dstuser)) succeeded from an IP outside the trusted admin list ($(srcip)) - escalated risk</description>
+    <mitre>
+      <id>T1078</id>
+    </mitre>
+    <group>authentication_success,</group>
+  </rule>
+
+  <rule id="100291" level="10">
+    <if_sid>100202</if_sid>
+    <time>10:00-23:59</time>
+    <description>Odoo: successful login outside business hours - 8am-6pm PHT (user: $(dstuser), from $(srcip))</description>
+    <group>authentication_success,</group>
+  </rule>
+</group>
+
+<group name="local,postgresql,">
+  <rule id="100300" level="0">
+    <decoded_as>postgresql</decoded_as>
+    <description>PostgreSQL: grouping rule</description>
+  </rule>
+
+  <rule id="100301" level="3">
+    <if_sid>100300</if_sid>
+    <match type="pcre2">LOG:\s+connection authorized:</match>
+    <description>PostgreSQL: successful connection (user: $(dstuser), db: $(db))</description>
+    <group>authentication_success,</group>
+  </rule>
+
+  <rule id="100302" level="10">
+    <if_sid>100300</if_sid>
+    <match type="pcre2">FATAL:\s+password authentication failed for user</match>
+    <description>PostgreSQL: authentication failed (user: $(dstuser), db: $(db))</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+    <group>authentication_failed,</group>
+  </rule>
+
+  <rule id="100303" level="12" frequency="5" timeframe="60">
+    <if_matched_sid>100302</if_matched_sid>
+    <description>PostgreSQL: possible brute-force - 5 failed logins in 60 seconds</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+    <group>authentication_failures,</group>
+  </rule>
+</group>
+<group name="local,clamav,">
+  <rule id="100310" level="0">
+    <program_name>^clamav-odoo-scan$</program_name>
+    <description>ClamAV: grouping rule</description>
+  </rule>
+
+  <rule id="100311" level="12">
+    <if_sid>100310</if_sid>
+    <match>FOUND</match>
+    <description>ClamAV: malware detected in Odoo filestore - $(full_log)</description>
+    <mitre>
+      <id>T1105</id>
+    </mitre>
+    <group>virus,</group>
+  </rule>
+</group>
