@@ -1,0 +1,11 @@
+# wazuh-send-summary.service
+[Unit]
+Description=Wazuh SIEM - Batch Incident Report Summary (AWB)
+
+[Service]
+Type=oneshot
+User=wazuh
+Group=wazuh
+WorkingDirectory=/var/ossec/integrations
+ExecStart=/usr/bin/python3 /var/ossec/integrations/send_summary.py
+EnvironmentFile=/var/ossec/integrations/.env
