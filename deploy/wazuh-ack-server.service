@@ -1,0 +1,16 @@
+[Unit]
+Description=Wazuh SIEM - Ticket Ack/Export Server (AWB)
+After=network.target
+
+[Service]
+Type=simple
+User=wazuh
+Group=wazuh
+WorkingDirectory=/var/ossec/integrations
+ExecStart=/usr/bin/python3 /var/ossec/integrations/ack_server.py
+Restart=on-failure
+RestartSec=5
+EnvironmentFile=/var/ossec/integrations/.env
+
+[Install]
+WantedBy=multi-user.target
