@@ -3,37 +3,65 @@
 ## Topology (sanitized)
 
 ```
-                         Internet
-                             │
-                 ┌───────────┼────────────┐
-                 │           │            │
-          [Admin IP(s)] [Public users] [Public users]
-                 │           │            │
-        ┌────────▼───┐   ┌───▼─────────────────┐
-        │ GCP Firewall│   │   GCP Firewall       │
-        │ (dashboard, │   │  (Odoo public, 80)   │
-        │  SSH: admin │   └───────────┬──────────┘
-        │  IP only)   │               │
-        └────────┬────┘               │
-                 │                     │
-      ┌──────────▼───────────┐  ┌──────▼─────────────┐
-      │   Wazuh Manager       │  │      Agent1          │
-      │ (internal: 10.x.x.2)  │  │ (internal: 10.x.x.4) │
-      │ - Wazuh manager/      │  │ - Odoo 17 + Postgres │
-      │   indexer/dashboard   │  │   (Docker)           │
-      │ - Suricata, FIM,      │  │ - nginx (port 80)    │
-      │   VirusTotal, SCA     │  │ - UFW host firewall  │
-      │ - nginx reverse proxy │  │ - DuckDNS + Let's    │
-      │   (ack/ticket API,    │  │   Encrypt TLS        │
-      │   HTTPS, dedicated    │  └──────────────────────┘
-      │   port)               │
-      │ - custom-email.py,    │       ┌──────────────────────┐
-      │   send_summary.py,    │       │       Agent2           │
-      │   ack_server.py,      │◄─────►│ (internal: 10.x.x.5)   │
-      │   ticket_log.py       │  SSH  │ - Infisical (Docker),  │
-      │ - Ansible control     │ tunnel│   localhost-only       │
-      │   node                │ only  │ - Not publicly exposed │
-      └───────────────────────┘       └────────────────────────┘
+                         INTERNET
+                            |
+             +--------------+--------------+
+             |                             |
+       ADMIN ACCESS                  PUBLIC ACCESS
+       (Authorized IPs)              (HTTP/HTTPS)
+             |                             |
+       +-----v------+                +-----v------+
+       | GCP        |                | GCP        |
+       | Firewall   |                | Firewall   |
+       |            |                | Port 80/443|
+       | Restricted |                |            |
+       | SSH Access |                | Odoo Access|
+       +-----+------+                +-----+------+
+             |                             |
+             v                             v
++---------------------------+    +---------------------------+
+|       WAZUH MANAGER       |    |          AGENT 1           |
+|       10.x.x.2            |    |          10.x.x.4          |
+|                           |    |                            |
+|  SECURITY MONITORING      |    |  APPLICATION SERVER        |
+|  - Wazuh Manager          |    |  - Odoo 17                 |
+|  - Wazuh Indexer          |    |  - PostgreSQL              |
+|  - Wazuh Dashboard        |    |  - Docker                  |
+|  - Suricata IDS           |    |  - Nginx                   |
+|  - File Integrity (FIM)   |    |  - UFW Firewall            |
+|  - Security Assessment    |    |  - DuckDNS                 |
+|  - VirusTotal Integration |    |  - Let's Encrypt TLS       |
+|                           |    |                            |
+|  CUSTOM INTEGRATIONS      |    +---------------------------+
+|  - Email Alerting         |
+|  - Alert Summaries        |
+|  - Acknowledgment API     |
+|  - Ticket Management      |
+|  - Ticket Log History     |
+|                           |
+|  INFRASTRUCTURE MANAGEMENT|
+|  - Ansible Control Node   |
+|  - Nginx Reverse Proxy    |
+|  - HTTPS API Endpoints    |
++-------------+-------------+
+              |
+              | SSH Tunnel
+              | (Restricted)
+              |
+              v
++---------------------------+
+|          AGENT 2          |
+|          10.x.x.5         |
+|                           |
+|  SECRETS MANAGEMENT       |
+|  - Infisical              |
+|  - Docker Deployment      |
+|  - Localhost-only Access  |
+|                           |
+|  SECURITY                 |
+|  - No Public Exposure     |
+|  - Restricted SSH Access  |
++---------------------------+
 ```
 
 ## Public-facing endpoints (placeholders — real values redacted)
