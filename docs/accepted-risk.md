@@ -1,47 +1,55 @@
-# Firewall / Network Access Control
+# Accepted Risk / Known Gaps
 
-Defense-in-depth: two independent layers must both allow traffic before it
-reaches any service. This applies to SSH, the Wazuh dashboard, and the
-ack/ticket-history endpoints alike.
+This PoC was scoped and time-boxed for Achieve Without Borders, Inc. The items
+below are known, accepted, or still in progress — listed here for transparency
+rather than left undocumented.
 
-## Layer 1 — GCP VPC Firewall Rules
+## Accepted Risks
 
-| Rule | Purpose | Source |
-|---|---|---|
-| `allow-ssh-admin` | Direct SSH to Manager/Agents | Admin IP allowlist (see `.env`/deployment notes — not committed) |
-| `allow-ssh-iap` | SSH via Identity-Aware Proxy tunnel | `35.235.240.0/20` (Google's fixed IAP range) |
-| Dashboard/ack allowlist | HTTPS access to Wazuh dashboard and ack-server endpoints | Admin IP allowlist |
+- **~105 unpatched CVEs on the underlying Linux/GCP base images.** These come
+  from the OS image itself, not from Wazuh or the custom pipeline. Patching
+  was deprioritized for this PoC in favor of detection/alerting coverage;
+  flagged here as the next hardening pass for a production rollout.
+- **No GCP Cloud Audit Log ingestion into Wazuh.** Wazuh currently covers
+  host-level logs (auth, syscheck, Suricata, Odoo/PostgreSQL) but not GCP's
+  own control-plane audit trail (IAM changes, firewall rule edits, instance
+  starts/stops). A production deployment should forward these via a GCP
+  logging sink.
+- **Dashboard/ack-server access relies on IP allowlisting + nginx/TLS**,
+  not application-level auth (no login wall in front of `/export`). Acceptable
+  for a single-admin PoC behind a firewall; would need real authentication
+  before wider rollout.
 
-## Layer 2 — Host-level UFW
+## In Progress
 
-Each VM additionally runs UFW restricting the same ports to the same
-admin IP ranges, independent of the GCP firewall. Both layers must agree
-for traffic to pass — a rule opened only at the GCP level, or only at the
-host level, still blocks the connection.
+- **Ansible automation** — playbook exists and idempotency has been verified
+  on both agents, but it required resolving a GCP OS Login / SSH key
+  propagation issue first (manual `authorized_keys` edits are ignored while
+  OS Login is active; keys must be registered via `gcloud compute os-login
+  ssh-keys add` or OS Login disabled per-instance). Status: working, limited
+  task coverage so far — not yet expanded to full configuration management
+  of Wazuh/agent settings.
+- **`send_summary.py` batch scheduling** — now managed via a systemd timer
+  (see `deploy/`), running every 15 minutes; confirm it is enabled and
+  active on the live server.
 
-## IAP Tunneling Notes
+## Secrets Management (Agent2 / Infisical PoC)
 
-- `--tunnel-through-iap` requires the `roles/iap.tunnelResourceAccessor`
-  IAM role on the connecting account, in addition to the firewall rule
-  above.
-- GCP OS Login (when enabled) overrides local `~/.ssh/authorized_keys`
-  entirely — manually editing that file has no effect while OS Login is
-  active for an instance. Keys must be registered via
-  `gcloud compute os-login ssh-keys add`, or OS Login disabled per-instance
-  if local-key management is preferred.
+- Self-hosted, loopback-only, SSH-tunnel access, MFA enabled — see
+  `docs/infisical-secrets-manager.md`.
+- **Known gap:** `ENCRYPTION_KEY` / `AUTH_SECRET` should be confirmed rotated
+  away from template/default values before this is used beyond PoC scope.
 
-## Reverse Proxy Layer (nginx)
+## VAPT Findings (see `docs/vapt-summary.md`)
 
-Public-facing services (Wazuh dashboard, ack-server ticket export) sit
-behind nginx terminating TLS (Let's Encrypt via DNS-01), proxying to a
-loopback-only backend (`127.0.0.1:8001` for ack-server). See
-`nginx/ack-proxy.conf.example`.
+- F-01 (Critical) through F-07 (Info) identified; remediation status per
+  finding should be tracked separately as fixes land — this repo reflects
+  the state at the time of the engagement, not a guarantee all findings are
+  closed.
 
-## Known gaps
+## Out of Scope for This PoC
 
-- Admin IP allowlist is static; no VPN/Zero-Trust layer — acceptable for
-  PoC scale, worth revisiting if the admin team grows or works from
-  rotating IPs.
-- No GCP Cloud Audit Log ingestion into Wazuh yet (see
-  `docs/accepted-risk.md`) — firewall rule *changes themselves* aren't
-  currently monitored by the SIEM.
+- Full production-grade high availability (single all-in-one Wazuh node).
+- Automated patch management pipeline for the underlying OS.
+- Formal SOC/24-7 monitoring — this is a detection and alerting PoC, not a
+  staffed SOC.
