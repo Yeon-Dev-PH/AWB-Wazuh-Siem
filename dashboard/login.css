@@ -1,0 +1,262 @@
+/* ========================================
+   CSS VARIABLES / LIGHT THEME
+======================================== */
+
+:root {
+    color-scheme: light;
+
+    --bg: #f4f5f9;
+    --card: #fff;
+    --tx: #1d2030;
+    --mut: #6b7186;
+    --bd: #e4e6ee;
+    --pri: #4f3bd9;
+    --pri2: #ece9fc;
+    --crit: #b42318;
+    --critbg: #fde3e1;
+}
+
+
+/* ========================================
+   DARK THEME
+======================================== */
+
+[data-theme=dark] {
+    color-scheme: dark;
+
+    --bg: #12121b;
+    --card: #1b1c28;
+    --tx: #e9eaf3;
+    --mut: #9a9eb3;
+    --bd: #2c2e3f;
+    --pri: #8b7cf6;
+    --pri2: #2a2750;
+    --crit: #ff8a80;
+    --critbg: #4a1f1d;
+}
+
+
+/* ========================================
+   GLOBAL STYLES
+======================================== */
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    height: 100%;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--tx);
+    font: 15px/1.6 Inter, "Segoe UI", system-ui, sans-serif;
+
+    display: grid;
+    place-items: center;
+
+    padding: 20px;
+    -webkit-font-smoothing: antialiased;
+}
+
+
+/* ========================================
+   LOGIN CONTAINER
+======================================== */
+
+.box {
+    width: min(400px, 100%);
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 16px;
+    padding: 34px 32px 30px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .14);
+}
+
+
+/* ========================================
+   BRAND / LOGO
+======================================== */
+
+.brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+    text-align: center;
+}
+
+.brand svg {
+    width: 60px;
+    height: 50px;
+    fill: var(--pri);
+}
+
+h1 {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+}
+
+
+/* ========================================
+   SUBTITLE
+======================================== */
+
+p.sub {
+    margin: 0 0 8px;
+    color: var(--mut);
+    font-size: 14px;
+    text-align: center;
+}
+
+
+/* ========================================
+   FORM LABELS
+======================================== */
+
+label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--mut);
+    margin: 16px 0 6px;
+}
+
+
+/* ========================================
+   INPUT FIELDS
+======================================== */
+
+.field {
+    position: relative;
+}
+
+input {
+    width: 100%;
+    font: inherit;
+    color: var(--tx);
+    background: var(--bg);
+    border: 1px solid var(--bd);
+    border-radius: 10px;
+    padding: 11px 12px;
+}
+
+input:focus {
+    outline: 2px solid var(--pri);
+    outline-offset: 1px;
+    border-color: transparent;
+}
+
+#pw {
+    padding-right: 46px;
+}
+
+
+/* ========================================
+   SHOW / HIDE PASSWORD BUTTON
+======================================== */
+
+.eye {
+    all: unset;
+
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+
+    cursor: pointer;
+    color: var(--mut);
+
+    width: 34px;
+    height: 34px;
+
+    display: grid;
+    place-items: center;
+
+    border-radius: 8px;
+}
+
+.eye:hover {
+    color: var(--tx);
+}
+
+.eye:focus-visible {
+    outline: 2px solid var(--pri);
+}
+
+.eye svg {
+    width: 20px;
+    height: 20px;
+
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+
+/* ========================================
+   ERROR MESSAGE
+======================================== */
+
+.err {
+    min-height: 22px;
+    margin: 14px 0 0;
+    color: var(--crit);
+    font-size: 14px;
+    text-align: center;
+}
+
+
+/* ========================================
+   SIGN-IN BUTTON
+======================================== */
+
+.go {
+    all: unset;
+    box-sizing: border-box;
+
+    display: block;
+    width: 100%;
+
+    text-align: center;
+    cursor: pointer;
+
+    background: var(--pri);
+    color: #fff;
+
+    border-radius: 10px;
+    padding: 12px 16px;
+
+    font-weight: 600;
+    margin-top: 6px;
+}
+
+.go:focus-visible {
+    outline: 2px solid var(--tx);
+    outline-offset: 2px;
+}
+
+.go[disabled] {
+    opacity: .6;
+    cursor: default;
+}
+
+
+/* ========================================
+   FOOTER
+======================================== */
+
+.foot {
+    margin-top: 18px;
+    text-align: center;
+    color: var(--mut);
+    font-size: 12.5px;
+}
