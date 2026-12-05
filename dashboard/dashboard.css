@@ -1,0 +1,1401 @@
+/* =========================================================
+   COLORS
+   Edit these two blocks to restyle everything.
+   Status colors: STATUS_COLORS in the Python part.
+   ========================================================= */
+
+:root {
+    --bg: #f4f5f9;
+    --card: #fff;
+    --tx: #1d2030;
+    --mut: #6b7186;
+    --bd: #e4e6ee;
+    --pri: #4f3bd9;
+    --pri2: #ece9fc;
+    --side: #1d1a4a;
+    --sidetx: #c9c6ee;
+
+    --crit: #b42318;
+    --critbg: #fde3e1;
+    --high: #b45309;
+    --highbg: #fbe9cf;
+    --med: #8a6400;
+    --medbg: #fbf3d0;
+    --low: #2f6b3a;
+    --lowbg: #e3f0df;
+    --live: #1e9e56;
+}
+
+[data-theme=dark] {
+    --bg: #12121b;
+    --card: #1b1c28;
+    --tx: #e9eaf3;
+    --mut: #9a9eb3;
+    --bd: #2c2e3f;
+    --pri: #8b7cf6;
+    --pri2: #2a2750;
+    --side: #0c0c16;
+    --sidetx: #a7a9c4;
+
+    --crit: #ff8a80;
+    --critbg: #4a1f1d;
+    --high: #ffb454;
+    --highbg: #4a3414;
+    --med: #f0d062;
+    --medbg: #44390f;
+    --low: #7fd18b;
+    --lowbg: #1c3a22;
+    --live: #4cd98a;
+}
+
+
+/* =========================================================
+   GLOBAL STYLES
+   ========================================================= */
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--tx);
+    font: 15px/1.6 Inter, "Segoe UI", system-ui, sans-serif;
+    letter-spacing: .005em;
+    -webkit-font-smoothing: antialiased;
+}
+
+svg.i {
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+:root {
+    color-scheme: light;
+}
+
+[data-theme=dark] {
+    color-scheme: dark;
+}
+
+html {
+    scrollbar-color: var(--bd) var(--bg);
+}
+
+
+/* =========================================================
+   SIDEBAR NAVIGATION
+   ========================================================= */
+
+aside {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 68px;
+    display: flex;
+    flex-direction: column;
+    background: var(--side);
+    transition: width .2s ease;
+    overflow: hidden;
+    z-index: 5;
+    padding: 14px 0;
+}
+
+aside:hover,
+aside.pin {
+    width: 224px;
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    height: 50px;
+    margin-bottom: 16px;
+    color: #fff;
+}
+
+.logo svg {
+    flex: 0 0 68px;
+    width: 68px;
+    height: 28px;
+    fill: currentColor;
+}
+
+.logo b {
+    font-size: 16px;
+    white-space: nowrap;
+}
+
+.logo {
+    justify-content: center;
+}
+
+.logo svg {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 30px;
+}
+
+.nav {
+    all: unset;
+    display: flex;
+    align-items: center;
+    height: 48px;
+    width: 100%;
+    color: var(--sidetx);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.nav svg {
+    flex: 0 0 68px;
+    width: 68px;
+    height: 22px;
+}
+
+.nav:hover {
+    background: rgba(255, 255, 255, .07);
+}
+
+.nav.on {
+    background: rgba(255, 255, 255, .13);
+    color: #fff;
+}
+
+.lb {
+    opacity: 0;
+    transition: opacity .15s;
+}
+
+aside:hover .lb,
+aside.pin .lb {
+    opacity: 1;
+}
+
+.sp {
+    flex: 1;
+}
+
+#pinb {
+    justify-content: center;
+}
+
+#pinb.on {
+    color: #fff;
+}
+
+#pinb svg {
+    flex: 0 0 auto;
+    width: 22px;
+}
+
+
+/* =========================================================
+   MAIN CONTENT AND HEADER
+   ========================================================= */
+
+main {
+    margin-left: 68px;
+    padding: 0 32px 48px;
+}
+
+header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--bd);
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    z-index: 4;
+}
+
+header b {
+    font-size: 17px;
+    font-weight: 700;
+}
+
+header .sub {
+    color: var(--mut);
+    margin-left: 12px;
+}
+
+
+/* =========================================================
+   LIVE STATUS INDICATOR
+   ========================================================= */
+
+.live {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--mut);
+    font-size: 13.5px;
+}
+
+.dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--live);
+    animation: pulse 1.4s infinite;
+}
+
+@keyframes pulse {
+    0% {
+        box-shadow: 0 0 0 0 var(--live);
+    }
+
+    70% {
+        box-shadow: 0 0 0 8px transparent;
+    }
+
+    100% {
+        box-shadow: 0 0 0 0 transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dot {
+        animation: none;
+    }
+
+    aside {
+        transition: none;
+    }
+
+    .drawer {
+        transition: none;
+    }
+}
+
+
+/* =========================================================
+   ICON BUTTONS
+   ========================================================= */
+
+.ib {
+    all: unset;
+    cursor: pointer;
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--bd);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--tx);
+}
+
+.ib svg {
+    width: 20px;
+    height: 20px;
+}
+
+.ib.txt {
+    width: auto;
+    padding: 0 14px;
+    font-size: 13.5px;
+    height: 34px;
+}
+
+.ib.txt:hover {
+    border-color: var(--crit);
+    color: var(--crit);
+}
+
+.ib.txt.nm {
+    height: 38px;
+}
+
+.ib.txt.nm:hover {
+    border-color: var(--pri);
+    color: var(--pri);
+}
+
+
+/* =========================================================
+   HEADINGS AND DESCRIPTION
+   ========================================================= */
+
+h2 {
+    margin: 28px 0 4px;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+}
+
+p.d {
+    margin: 0 0 20px;
+    color: var(--mut);
+}
+
+
+/* =========================================================
+   STATISTICS CARDS
+   ========================================================= */
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 16px;
+    margin: 18px 0;
+}
+
+.stat {
+    all: unset;
+    cursor: pointer;
+    background: var(--card);
+    border: 2px solid var(--bd);
+    border-radius: 14px;
+    padding: 18px 20px;
+}
+
+.stat.on {
+    border-color: var(--pri);
+    background: var(--pri2);
+}
+
+.stat small {
+    color: var(--mut);
+    display: block;
+    font-size: 13.5px;
+}
+
+.stat b {
+    font-size: 30px;
+    font-weight: 700;
+}
+
+
+/* =========================================================
+   INPUTS AND FORM ELEMENTS
+   ========================================================= */
+
+input,
+select,
+textarea {
+    font: inherit;
+    color: var(--tx);
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 10px;
+    padding: 9px 12px;
+}
+
+textarea {
+    resize: vertical;
+}
+
+
+/* =========================================================
+   BUTTONS
+   ========================================================= */
+
+.btn {
+    all: unset;
+    cursor: pointer;
+    background: var(--pri);
+    color: #fff;
+    border-radius: 10px;
+    padding: 10px 16px;
+    font-weight: 600;
+}
+
+.btn.ghost {
+    background: var(--card);
+    color: var(--tx);
+    border: 1px solid var(--bd);
+    padding: 8px 14px;
+}
+
+.btn.red {
+    background: var(--crit);
+    color: #fff;
+}
+
+.btn[disabled] {
+    opacity: .4;
+    cursor: default;
+}
+
+
+/* =========================================================
+   TABS
+   ========================================================= */
+
+.tabs {
+    display: flex;
+    gap: 28px;
+    border-bottom: 1px solid var(--bd);
+    margin: 10px 0 18px;
+}
+
+.tabs button {
+    all: unset;
+    cursor: pointer;
+    padding: 10px 2px;
+    color: var(--mut);
+}
+
+.tabs button.on {
+    color: var(--pri);
+    border-bottom: 2px solid var(--pri);
+    font-weight: 600;
+}
+
+
+/* =========================================================
+   TABLES
+   ========================================================= */
+
+.card {
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 14px;
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th {
+    text-align: left;
+    color: var(--mut);
+    font-weight: 600;
+    font-size: 13px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--bd);
+    white-space: nowrap;
+}
+
+td {
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--bd);
+    vertical-align: middle;
+}
+
+tr:last-child td {
+    border-bottom: 0;
+}
+
+tr.kid td {
+    background: var(--bg);
+}
+
+tr.kid td:nth-child(2) {
+    padding-left: 40px;
+}
+
+td.c1,
+th.c1 {
+    width: 44px;
+    padding-right: 0;
+}
+
+.chk {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--pri);
+    cursor: pointer;
+    padding: 0;
+}
+
+tr[data-row] {
+    cursor: pointer;
+}
+
+tr[data-row]:hover td {
+    background: var(--pri2);
+}
+
+tr.over td {
+    background: rgba(220, 60, 50, .07);
+}
+
+tr.over td:first-child {
+    box-shadow: inset 3px 0 0 var(--crit);
+}
+
+
+/* =========================================================
+   TABLE CONTENT HELPERS
+   ========================================================= */
+
+.nw {
+    white-space: nowrap;
+}
+
+.sm {
+    min-width: 240px;
+    max-width: 360px;
+}
+
+.mu {
+    color: var(--mut);
+    font-size: 13px;
+}
+
+.id {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.tid,
+.ag {
+    white-space: nowrap;
+}
+
+
+/* =========================================================
+   SEVERITY PILLS AND TAGS
+   ========================================================= */
+
+.pill {
+    display: inline-block;
+    border-radius: 99px;
+    padding: 3px 12px;
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.Critical {
+    background: var(--critbg);
+    color: var(--crit);
+}
+
+.High {
+    background: var(--highbg);
+    color: var(--high);
+}
+
+.Medium {
+    background: var(--medbg);
+    color: var(--med);
+}
+
+.Low {
+    background: var(--lowbg);
+    color: var(--low);
+}
+
+.tag {
+    background: var(--pri2);
+    color: var(--pri);
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 12px;
+    margin-left: 8px;
+    font-weight: 600;
+}
+
+.late {
+    background: var(--critbg);
+    color: var(--crit);
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 12px;
+    margin-left: 8px;
+    font-weight: 600;
+}
+
+.tag,
+.late {
+    display: inline-block;
+    white-space: nowrap;
+    margin: 2px 0 2px 8px;
+}
+
+
+/* =========================================================
+   TABLE ROW EXPANSION
+   ========================================================= */
+
+.arrow {
+    all: unset;
+    cursor: pointer;
+    display: inline-block;
+    width: 22px;
+    transition: transform .15s;
+}
+
+.arrow.open {
+    transform: rotate(90deg);
+}
+
+.exp {
+    all: unset;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 7px;
+    padding: 5px 13px 5px 8px;
+    border-radius: 99px;
+    background: var(--pri2);
+    color: var(--pri);
+    border: 1px solid var(--pri);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.exp svg {
+    width: 15px;
+    height: 15px;
+    transition: transform .15s;
+}
+
+.exp.open svg {
+    transform: rotate(90deg);
+}
+
+.exp:hover {
+    background: var(--pri);
+    color: #fff;
+}
+
+tr.bt.on td {
+    background: var(--pri2);
+}
+
+tr.bt.on td:first-child {
+    box-shadow: inset 4px 0 0 var(--pri);
+}
+
+tr.bh td {
+    padding: 10px 18px 10px 40px;
+    background: var(--pri2);
+    border-bottom: 1px solid var(--bd);
+    cursor: default;
+}
+
+tr.bh td b {
+    color: var(--pri);
+    margin-right: 12px;
+}
+
+tr.bh td span {
+    color: var(--mut);
+    font-size: 13px;
+}
+
+tr.kid td {
+    background: var(--bg);
+    font-size: 14px;
+}
+
+tr.kid td:first-child {
+    box-shadow: inset 4px 0 0 var(--pri);
+}
+
+tr.kid td:nth-child(2) {
+    padding-left: 28px;
+}
+
+.br {
+    color: var(--pri);
+    font-weight: 700;
+    font-size: 18px;
+    margin-right: 8px;
+    vertical-align: top;
+    line-height: 1.3;
+}
+
+tr.kid.last td {
+    border-bottom: 2px solid var(--pri);
+}
+
+
+/* =========================================================
+   DROPDOWN MENUS
+   ========================================================= */
+
+.dd {
+    position: relative;
+    display: inline-block;
+}
+
+.dd summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.dd summary::-webkit-details-marker {
+    display: none;
+}
+
+.menu {
+    position: absolute;
+    right: 0;
+    top: 110%;
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 10px;
+    min-width: 130px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .2);
+    z-index: 6;
+    overflow: hidden;
+}
+
+.menu a {
+    display: block;
+    padding: 11px 16px;
+    color: var(--tx);
+    text-decoration: none;
+}
+
+.menu a:hover {
+    background: var(--pri2);
+}
+
+
+/* =========================================================
+   TICKET STATUS SELECT COLORS
+   ========================================================= */
+
+select.st {
+    border-radius: 99px;
+    padding: 5px 12px;
+    font-size: 13.5px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    cursor: pointer;
+}
+
+/* New */
+select.st[data-v="New"] {
+    color: #1d4ed8;
+    background: #dbeafe;
+}
+
+[data-theme=dark] select.st[data-v="New"] {
+    color: #8ab4ff;
+    background: #1e2f5c;
+}
+
+/* Acknowledged */
+select.st[data-v="Acknowledged"] {
+    color: #6d28d9;
+    background: #ede9fe;
+}
+
+[data-theme=dark] select.st[data-v="Acknowledged"] {
+    color: #c4b5fd;
+    background: #33275f;
+}
+
+/* Investigating */
+select.st[data-v="Investigating"] {
+    color: #b45309;
+    background: #fef3c7;
+}
+
+[data-theme=dark] select.st[data-v="Investigating"] {
+    color: #fbbf24;
+    background: #4a3414;
+}
+
+/* Resolved */
+select.st[data-v="Resolved"] {
+    color: #15803d;
+    background: #dcfce7;
+}
+
+[data-theme=dark] select.st[data-v="Resolved"] {
+    color: #86efac;
+    background: #173a24;
+}
+
+/* Closed */
+select.st[data-v="Closed"] {
+    color: #4b5563;
+    background: #e5e7eb;
+}
+
+[data-theme=dark] select.st[data-v="Closed"] {
+    color: #cbd5e1;
+    background: #2f3441;
+}
+
+
+/* =========================================================
+   BULK ACTIONS AND PAGINATION
+   ========================================================= */
+
+.bulk {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    background: var(--pri2);
+    border: 1px solid var(--pri);
+    border-radius: 12px;
+    padding: 10px 14px;
+    margin: 0 0 14px;
+}
+
+.pager {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+}
+
+
+/* =========================================================
+   MODALS
+   ========================================================= */
+
+.mask {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .5);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 9;
+}
+
+.mask.on {
+    display: flex;
+}
+
+.modal {
+    background: var(--card);
+    border-radius: 14px;
+    padding: 26px;
+    width: min(440px, 92vw);
+}
+
+.modal h3 {
+    margin: 0 0 8px;
+    font-size: 19px;
+}
+
+.err {
+    color: var(--crit);
+    min-height: 22px;
+    margin: 6px 0;
+}
+
+.empty {
+    padding: 40px;
+    text-align: center;
+    color: var(--mut);
+}
+
+
+/* =========================================================
+   DETAIL DRAWER
+   ========================================================= */
+
+.dmask {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .35);
+    display: none;
+    z-index: 7;
+}
+
+.dmask.on {
+    display: block;
+}
+
+.drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(540px, 100vw);
+    background: var(--card);
+    border-left: 1px solid var(--bd);
+    transform: translateX(102%);
+    transition: transform .2s ease;
+    z-index: 8;
+    overflow-y: auto;
+    padding: 22px 24px 40px;
+    box-shadow: -12px 0 32px rgba(0, 0, 0, .18);
+}
+
+.drawer.on {
+    transform: none;
+}
+
+.dh {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.dh b {
+    font-size: 19px;
+}
+
+
+/* =========================================================
+   KEY-VALUE DETAILS
+   ========================================================= */
+
+.kv {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--bd);
+}
+
+.kv span {
+    color: var(--mut);
+    flex: 0 0 auto;
+}
+
+.kv b {
+    font-weight: 500;
+    text-align: right;
+    word-break: break-word;
+}
+
+.h3 {
+    margin: 24px 0 8px;
+    font-size: 12.5px;
+    color: var(--mut);
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    font-weight: 600;
+}
+
+
+/* =========================================================
+   TIMELINE AND RAW LOG CONTENT
+   ========================================================= */
+
+.tl {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 0 18px;
+    border-left: 2px solid var(--bd);
+}
+
+.tl li {
+    margin: 0 0 14px;
+    position: relative;
+}
+
+.tl li:before {
+    content: "";
+    position: absolute;
+    left: -25px;
+    top: 7px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--pri);
+}
+
+.raw {
+    background: var(--bg);
+    border: 1px solid var(--bd);
+    border-radius: 10px;
+    padding: 12px;
+    font: 12px/1.5 ui-monospace, Consolas, monospace;
+    overflow: auto;
+    max-height: 320px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+}
+
+.linkb {
+    all: unset;
+    cursor: pointer;
+    display: block;
+    padding: 7px 0;
+    color: var(--pri);
+}
+
+
+/* =========================================================
+   DASHBOARD KPI CARDS
+   ========================================================= */
+
+.kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 16px;
+    margin: 0 0 16px;
+}
+
+.kpi {
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 14px;
+    padding: 18px 20px;
+}
+
+.kpi small {
+    color: var(--mut);
+    display: block;
+    font-size: 13.5px;
+}
+
+.kpi b {
+    font-size: 28px;
+    font-weight: 700;
+}
+
+
+/* =========================================================
+   DASHBOARD GRID AND PANELS
+   ========================================================= */
+
+.grid2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 16px;
+}
+
+.panel {
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 14px;
+    padding: 18px 20px;
+}
+
+.panel h3 {
+    margin: 0 0 14px;
+    font-size: 15px;
+}
+
+.panel.wide {
+    grid-column: 1 / -1;
+}
+
+
+/* =========================================================
+   CHARTS
+   ========================================================= */
+
+.dwrap {
+    display: flex;
+    gap: 6px;
+    align-items: flex-end;
+}
+
+.dcol {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+}
+
+.dstack {
+    height: 170px;
+    display: flex;
+    flex-direction: column-reverse;
+}
+
+.dstack i {
+    display: block;
+    min-height: 3px;
+}
+
+.dl {
+    font-size: 11px;
+    color: var(--mut);
+}
+
+
+/* =========================================================
+   HORIZONTAL BAR CHART
+   ========================================================= */
+
+.hb {
+    display: grid;
+    grid-template-columns: minmax(90px, 38%) 1fr 36px;
+    gap: 10px;
+    align-items: center;
+    margin: 9px 0;
+    font-size: 13.5px;
+}
+
+.hl {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ht {
+    background: var(--bg);
+    border-radius: 99px;
+    height: 10px;
+    overflow: hidden;
+}
+
+.ht i {
+    display: block;
+    height: 100%;
+    background: var(--pri);
+    border-radius: 99px;
+}
+
+.hb b {
+    text-align: right;
+}
+
+.Criticals,
+.ht i.Criticals {
+    background: var(--crit);
+}
+
+.Highs,
+.ht i.Highs {
+    background: var(--high);
+}
+
+.Mediums,
+.ht i.Mediums {
+    background: var(--med);
+}
+
+.Lows,
+.ht i.Lows {
+    background: var(--low);
+}
+
+
+/* =========================================================
+   MOBILE RESPONSIVE LAYOUT
+   ========================================================= */
+
+@media (max-width: 760px) {
+    aside {
+        inset: auto 0 0 0;
+        width: 100%;
+        height: 60px;
+        flex-direction: row;
+        padding: 0;
+        border-top: 1px solid rgba(255, 255, 255, .1);
+    }
+
+    aside:hover,
+    aside.pin {
+        width: 100%;
+    }
+
+    .logo,
+    .sp,
+    #pinb,
+    .lb {
+        display: none;
+    }
+
+    .nav {
+        flex: 1;
+        height: 60px;
+        justify-content: center;
+        width: auto;
+    }
+
+    .nav svg {
+        flex: 0 0 24px;
+        width: 24px;
+    }
+
+    main {
+        margin-left: 0;
+        padding: 0 14px 84px;
+    }
+
+    header .sub,
+    #clock {
+        display: none;
+    }
+
+    .stats,
+    .kpis {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    h2 {
+        font-size: 21px;
+    }
+
+    .bar input#q {
+        min-width: 0 !important;
+        width: 100%;
+    }
+
+    .grid2 {
+        grid-template-columns: 1fr;
+    }
+
+    .hb {
+        grid-template-columns: minmax(70px, 34%) 1fr 30px;
+    }
+}
+
+
+/* =========================================================
+   DATE RANGE DROPDOWN
+   ========================================================= */
+
+.rng .menu {
+    left: 0;
+    right: auto;
+    min-width: 260px;
+    padding: 8px;
+}
+
+.rng .pre {
+    all: unset;
+    display: block;
+    cursor: pointer;
+    padding: 9px 12px;
+    border-radius: 8px;
+}
+
+.rng .pre:hover {
+    background: var(--pri2);
+}
+
+.rng .rc {
+    border-top: 1px solid var(--bd);
+    margin-top: 6px;
+    padding: 12px 6px 4px;
+    display: grid;
+    gap: 10px;
+}
+
+.rng .rc label {
+    display: grid;
+    gap: 4px;
+}
+
+.rng summary.act {
+    border-color: var(--pri);
+    color: var(--pri);
+}
+
+
+/* =========================================================
+   TICKET ACTIONS
+   ========================================================= */
+
+.acts {
+    display: inline-flex;
+    gap: 8px;
+    margin-left: 16px;
+    vertical-align: middle;
+}
+
+tr.bh .btn {
+    padding: 5px 12px;
+    font-size: 13px;
+    margin: 0;
+    color: var(--tx);
+}
+
+
+/* =========================================================
+   TABLE SCROLLBARS
+   ========================================================= */
+
+.card {
+    scrollbar-width: thin;
+    scrollbar-color: var(--bd) transparent;
+}
+
+.card::-webkit-scrollbar {
+    height: 10px;
+    width: 10px;
+}
+
+.card::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.card::-webkit-scrollbar-thumb {
+    background: var(--bd);
+    border-radius: 99px;
+    border: 2px solid var(--card);
+}
+
+.card::-webkit-scrollbar-thumb:hover {
+    background: var(--mut);
+}
+
+
+/* =========================================================
+   TICKET TABLE COLUMN FORMATTING
+   ========================================================= */
+
+table.tk td:nth-child(3),
+table.tk td:nth-child(8) {
+    white-space: normal;
+}
+
+table.tk td:nth-child(8) {
+    max-width: 210px;
+}
+
+
+/* =========================================================
+   TICKET TABLE RESPONSIVE BREAKPOINTS
+   ========================================================= */
+
+@media (max-width: 1700px) {
+    table.tk th,
+    table.tk td {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    table.tk .sm {
+        min-width: 200px;
+    }
+}
+
+@media (max-width: 1560px) {
+    table.tk th:nth-child(9),
+    table.tk td:nth-child(9) {
+        display: none;
+    }
+}
+
+@media (max-width: 1440px) {
+    table.tk th:nth-child(6),
+    table.tk td:nth-child(6) {
+        display: none;
+    }
+}
+
+@media (max-width: 1370px) {
+    table.tk th:nth-child(4),
+    table.tk td:nth-child(4) {
+        display: none;
+    }
+}
+
+@media (max-width: 1270px) {
+    table.tk th:nth-child(10),
+    table.tk td:nth-child(10) {
+        display: none;
+    }
+}
+
+@media (max-width: 1230px) {
+    table.tk th:nth-child(8),
+    table.tk td:nth-child(8) {
+        display: none;
+    }
+}
