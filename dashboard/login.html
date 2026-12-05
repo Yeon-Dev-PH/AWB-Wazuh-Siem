@@ -1,1 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
 
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <meta name="robots" content="noindex, nofollow">
+
+    <title>Sign in | AWB Wazuh SIEM</title>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+    >
+
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="login.css">
+</head>
+
+<body>
+
+    <main class="box">
+
+        <!-- Brand / Logo -->
+        <div class="brand">
+
+            <svg viewBox="0 0 474 388" aria-hidden="true">
+                <path d="
+                    M447 351 442 340 332 347ZM440 334 433 323 326 330ZM432 317 428 307 319 313ZM130 371 456 369 451 358 321 369 290 298 162 298ZM269 20 333 119 289 20ZM239 20 304 128 260 20ZM209 20 274 129 230 20ZM179 20 244 129 200 20ZM19 364 74 285 82 287 48 364 103 285 109 285 110 288 77 363 132 285 138 285 105 363 162 284 225 148 311 300 424 301 349 148 224 147 172 20 164 20Z
+                "/>
+            </svg>
+
+            <h1>AWB | Wazuh SIEM</h1>
+
+        </div>
+
+        <p class="sub">Sign in to continue</p>
+
+        <!-- Login Form -->
+        <form id="f" autocomplete="on" novalidate>
+
+            <!-- Username -->
+            <label for="u">Username</label>
+
+            <input
+                id="u"
+                name="username"
+                type="text"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+                maxlength="64"
+                required
+                autofocus
+            >
+
+            <!-- Password -->
+            <label for="pw">Password</label>
+
+            <div class="field">
+
+                <input
+                    id="pw"
+                    name="password"
+                    type="password"
+                    autocomplete="current-password"
+                    maxlength="256"
+                    required
+                >
+
+                <!-- Show / Hide Password Button -->
+                <button
+                    class="eye"
+                    id="eye"
+                    type="button"
+                    aria-label="Show password"
+                >
+                    <svg viewBox="0 0 24 24">
+                        <path d="
+                            M2 12s3.5-7 10-7
+                            10 7 10 7
+                            -3.5 7-10 7
+                            S2 12 2 12z
+                        "/>
+
+                        <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                </button>
+
+            </div>
+
+            <!-- Error Message -->
+            <div
+                class="err"
+                id="err"
+                role="alert"
+                aria-live="polite"
+            ></div>
+
+            <!-- Submit Button -->
+            <button class="go" id="go" type="submit">
+                Sign in
+            </button>
+
+        </form>
+
+        <!-- Footer -->
+        <div class="foot">
+            Authorised use only. Sign-in attempts are logged.
+        </div>
+
+    </main>
+
+    <!-- JavaScript -->
+    <script src="login.js"></script>
+
+</body>
+</html>
