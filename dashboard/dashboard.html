@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>AWB | Wazuh SIEM</title>
+
+    <!-- Favicon -->
+    <link id="fav" rel="icon">
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+    >
+
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="dashboard.css">
+</head>
+
+<body>
+
+    <!-- ========================================
+         SIDEBAR NAVIGATION
+    ========================================= -->
+
+    <aside id="sb">
+
+        <!-- Logo -->
+        <div class="logo">
+            <svg id="logo" viewBox="0 0 474 388"></svg>
+        </div>
+
+
+        <!-- Dashboard Navigation -->
+        <button class="nav" data-tab="dash">
+            <svg class="i" viewBox="0 0 24 24">
+                <path d="M3 3v18h18M7 15l4-4 3 3 5-6"/>
+            </svg>
+
+            <span class="lb">Dashboard</span>
+        </button>
+
+
+        <!-- Ticket History Navigation -->
+        <button class="nav on" data-tab="tickets">
+            <svg class="i" viewBox="0 0 24 24">
+                <path d="M4 6h16M4 12h16M4 18h10"/>
+            </svg>
+
+            <span class="lb">Ticket history</span>
+        </button>
+
+
+        <!-- Reports Navigation -->
+        <button class="nav" data-tab="reports">
+            <svg class="i" viewBox="0 0 24 24">
+                <path d="M5 20V10M12 20V4M19 20v-7"/>
+            </svg>
+
+            <span class="lb">Reports</span>
+        </button>
+
+
+        <!-- Audit Log Navigation -->
+        <button class="nav" data-tab="audit">
+            <svg class="i" viewBox="0 0 24 24">
+                <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>
+            </svg>
+
+            <span class="lb">Audit log</span>
+        </button>
+
+
+        <!-- Sidebar Spacer -->
+        <div class="sp"></div>
+
+
+        <!-- Pin Sidebar Button -->
+        <button class="nav" id="pinb" title="Pin sidebar">
+            <svg class="i" viewBox="0 0 24 24">
+                <path d="M12 17v5M8 3h8l-1 6 3 3H6l3-3z"/>
+            </svg>
+        </button>
+
+    </aside>
+
+
+    <!-- ========================================
+         MAIN CONTENT
+    ========================================= -->
+
+    <main>
+
+        <!-- Header -->
+        <header>
+
+            <div>
+                <b>AWB | WAZUH SIEM</b>
+            </div>
+
+
+            <!-- Header Actions -->
+            <div style="display:flex;gap:12px;align-items:center">
+
+                <!-- Real-Time Status -->
+                <div class="live">
+                    <i class="dot"></i>
+
+                    Real-time
+
+                    <span id="clock"></span>
+                </div>
+
+
+                <!-- User Name -->
+                <button
+                    class="ib txt nm"
+                    id="who"
+                    title="Name shown in the audit log. Click to change."
+                ></button>
+
+
+                <!-- Logout Button -->
+                <button
+                    class="ib"
+                    id="logout"
+                    title="Sign out"
+                >
+                    <svg class="i" viewBox="0 0 24 24">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>
+                    </svg>
+                </button>
+
+
+                <!-- Theme Toggle -->
+                <button
+                    class="ib"
+                    id="theme"
+                    title="Switch light or dark mode"
+                ></button>
+
+            </div>
+
+        </header>
+
+
+        <!-- Dynamic Dashboard View -->
+        <section id="view"></section>
+
+    </main>
+
+
+    <!-- ========================================
+         DRAWER
+    ========================================= -->
+
+    <!-- Drawer Background Overlay -->
+    <div class="dmask" id="dmask"></div>
+
+
+    <!-- Drawer Container -->
+    <div class="drawer" id="dr">
+
+        <!-- Drawer Header -->
+        <div class="dh">
+
+            <div id="dtitle"></div>
+
+            <!-- Close Drawer Button -->
+            <button
+                class="ib"
+                id="dx"
+                title="Close"
+            >
+                <svg class="i" viewBox="0 0 24 24">
+                    <path d="M6 6l12 12M18 6L6 18"/>
+                </svg>
+            </button>
+
+        </div>
+
+
+        <!-- Dynamic Drawer Content -->
+        <div id="dbody"></div>
+
+    </div>
+
+
+    <!-- ========================================
+         AUDIT LOG CLEANUP MODAL
+    ========================================= -->
+
+    <div class="mask" id="amask">
+
+        <div class="modal">
+
+            <h3>Clean up audit log</h3>
+
+            <p class="d">
+                Removed entries are saved to a backup file on the server first.
+                The cleanup itself is recorded in the log.
+            </p>
+
+
+            <!-- Cleanup Mode Selection -->
+            <p>
+                <select id="amode" style="width:100%">
+
+                    <option value="30">
+                        Older than 30 days
+                    </option>
+
+                    <option value="90">
+                        Older than 90 days
+                    </option>
+
+                    <option value="7">
+                        Older than 7 days
+                    </option>
+
+                    <option value="all">
+                        All entries
+                    </option>
+
+                </select>
+            </p>
+
+
+            <!-- Delete Password -->
+            <p>
+                <input
+                    type="password"
+                    id="apw"
+                    placeholder="Delete password"
+                    style="width:100%"
+                >
+            </p>
+
+
+            <!-- Error Message -->
+            <div class="err" id="aerr"></div>
+
+
+            <!-- Modal Actions -->
+            <div style="display:flex;gap:10px;justify-content:flex-end">
+
+                <button class="btn ghost" id="amc">
+                    Cancel
+                </button>
+
+                <button class="btn red" id="amok">
+                    Clean up
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ========================================
+         DELETE TICKET MODAL
+    ========================================= -->
+
+    <div class="mask" id="mask">
+
+        <div class="modal">
+
+            <h3>Delete ticket</h3>
+
+
+            <!-- Ticket Information -->
+            <p id="mtxt" class="d"></p>
+
+
+            <!-- Linked Incident Tickets Option -->
+            <label id="kidsrow" style="display:none">
+
+                <input
+                    type="checkbox"
+                    id="kids"
+                >
+
+                Also delete linked incident tickets
+
+            </label>
+
+
+            <!-- Delete Password -->
+            <p>
+                <input
+                    type="password"
+                    id="pw"
+                    placeholder="Delete password"
+                    style="width:100%"
+                >
+            </p>
+
+
+            <!-- Error Message -->
+            <div class="err" id="err"></div>
+
+
+            <!-- Modal Actions -->
+            <div style="display:flex;gap:10px;justify-content:flex-end">
+
+                <button class="btn ghost" id="mc">
+                    Cancel
+                </button>
+
+                <button class="btn red" id="mok">
+                    Delete
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ========================================
+         JAVASCRIPT
+    ========================================= -->
+
+    <script src="dashboard.js"></script>
+
+</body>
+
+</html>
