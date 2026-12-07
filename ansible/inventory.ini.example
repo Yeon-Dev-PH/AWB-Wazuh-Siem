@@ -1,1 +1,15 @@
+[manager]
+manager ansible_host=<MANAGER_PRIVATE_IP>
 
+[agents]
+agent1 ansible_host=<AGENT1_PRIVATE_IP>
+agent2 ansible_host=<AGENT2_PRIVATE_IP>
+
+[odoo]
+agent1
+
+[agents:vars]
+ansible_user=<OS_LOGIN_SSH_USER>
+ansible_ssh_private_key_file=~/.ssh/<os_login_key>
+admin_ip=<ADMIN_PUBLIC_IP>
+manager_private_ip=<MANAGER_PRIVATE_IP>
