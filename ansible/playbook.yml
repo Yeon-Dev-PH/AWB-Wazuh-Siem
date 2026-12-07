@@ -1,0 +1,113 @@
+---
+- name: AWB hardening baseline (UFW, SSH, Wazuh agent, Docker-hosted app hygiene)
+  hosts: agents
+  become: true
+  vars:
+    wazuh_manager_ip: "{{ manager_private_ip }}"
+    admin_ssh_cidrs:
+      - "{{ admin_ip }}/32"
+
+  tasks:
+    - name: Install baseline packages
+      apt:
+        name: [ufw, curl, unattended-upgrades]
+        state: present
+        update_cache: true
+
+    - name: Enable unattended security upgrades
+      copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Reset UFW to known state
+      ufw:
+        state: reset
+
+    - name: Default-deny incoming, allow outgoing
+      ufw:
+        policy: "{{ item.policy }}"
+        direction: "{{ item.direction }}"
+      loop:
+        - { direction: incoming, policy: deny }
+        - { direction: outgoing, policy: allow }
+
+    - name: Allow SSH only from admin IP(s)
+      ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+        from_ip: "{{ item }}"
+      loop: "{{ admin_ssh_cidrs }}"
+
+    - name: Allow HTTP/HTTPS (public app traffic, e.g. Odoo on Agent1)
+      ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop: ["80", "443"]
+      when: "'odoo' in group_names"
+
+    - name: Enable UFW
+      ufw:
+        state: enabled
+
+    - name: Disable SSH password authentication
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PasswordAuthentication'
+        line: 'PasswordAuthentication no'
+      notify: restart sshd
+
+    - name: Disable root SSH login
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PermitRootLogin'
+        line: 'PermitRootLogin no'
+      notify: restart sshd
+
+    - name: Install Wazuh agent package
+      apt:
+        deb: "https://packages.wazuh.com/4.x/apt/pool/main/w/wazuh-agent/wazuh-agent_4.14.0-1_amd64.deb"
+      environment:
+        WAZUH_MANAGER: "{{ wazuh_manager_ip }}"
+      register: wazuh_agent_install
+      changed_when: "'Unpacking' in wazuh_agent_install.stdout | default('')"
+
+    - name: Ensure Wazuh agent is enabled and running
+      systemd:
+        name: wazuh-agent
+        enabled: true
+        state: started
+        daemon_reload: true
+
+  handlers:
+    - name: restart sshd
+      systemd:
+        name: ssh
+        state: restarted
+
+- name: Odoo-specific hardening (Agent1 only)
+  hosts: odoo
+  become: true
+  tasks:
+    - name: Confirm Odoo config disables the database manager (list_db)
+      lineinfile:
+        path: /etc/odoo/odoo.conf
+        regexp: '^list_db\s*='
+        line: 'list_db = False'
+      notify: restart odoo
+
+    - name: Confirm proxy_mode is enabled so Odoo trusts Nginx's forwarded headers
+      lineinfile:
+        path: /etc/odoo/odoo.conf
+        regexp: '^proxy_mode\s*='
+        line: 'proxy_mode = True'
+      notify: restart odoo
+
+  handlers:
+    - name: restart odoo
+      community.docker.docker_compose_v2:
+        project_src: /opt/odoo
+        state: restarted
