@@ -1399,3 +1399,375 @@ table.tk td:nth-child(8) {
         display: none;
     }
 }
+
+
+/* =========================================================
+   DASHBOARD GEO MAP AND ENRICHED KPIs
+   Additive only — does not change any selector used outside
+   the Dashboard tab. New custom properties defined here.
+   ========================================================= */
+
+:root {
+    --head: 'Space Grotesk', Inter, "Segoe UI", system-ui, sans-serif;
+    --accent2: #0e8a86;
+    --accent2bg: #dcf3f1;
+    --srv: #4f3bd9;
+}
+
+[data-theme=dark] {
+    --accent2: #4fd1cb;
+    --accent2bg: #113634;
+    --srv: #8b7cf6;
+}
+
+.dash-h2,
+h2 {
+    font-family: var(--head);
+}
+
+/* ---- Minimalist KPI strip (redesign of .kpis / .kpi) ---- */
+
+.kpis {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 14px;
+    padding: 4px 0;
+    margin: 0 0 16px;
+}
+
+.kpi {
+    border: 0;
+    border-left: 1px solid var(--bd);
+    border-radius: 0;
+    flex: 1;
+    min-width: 150px;
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.kpi:first-child {
+    border-left: 0;
+}
+
+.kpi .ic {
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: var(--pri2);
+    color: var(--pri);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.kpi .ic svg {
+    width: 17px;
+    height: 17px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.kpi small {
+    font-size: 12.5px;
+}
+
+.kpi b {
+    font-family: var(--head);
+    font-size: 23px;
+    font-weight: 600;
+    margin-right: 6px;
+}
+
+.kpi .num {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+}
+
+.dl {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.dl.up {
+    color: var(--live);
+}
+
+.dl.dn {
+    color: var(--crit);
+}
+
+/* ---- ASN / risk pills ---- */
+
+.asn {
+    display: inline-block;
+    background: var(--accent2bg);
+    color: var(--accent2);
+    border-radius: 6px;
+    padding: 2px 9px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.risk {
+    display: inline-block;
+    border-radius: 6px;
+    padding: 2px 9px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* ---- Geo map card ---- */
+
+.geocard {
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 14px;
+    padding: 16px 18px 10px;
+    margin-bottom: 16px;
+}
+
+.geotop {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.geotop h3 {
+    margin: 0;
+    font-family: var(--head);
+    font-size: 15px;
+    flex: 0 0 auto;
+}
+
+.geotop .mu {
+    margin-right: auto;
+}
+
+.geolegend {
+    display: flex;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--mut);
+    flex-wrap: wrap;
+}
+
+.geolegend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.geolegend i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+#geofind {
+    width: 190px;
+    padding: 7px 10px;
+    border: 1px solid var(--bd);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--tx);
+    font: inherit;
+}
+
+.geozoom {
+    display: flex;
+    gap: 4px;
+}
+
+.geozoom button {
+    all: unset;
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--bd);
+    border-radius: 8px;
+    cursor: pointer;
+    color: var(--mut);
+}
+
+.geozoom button:hover {
+    background: var(--pri2);
+    color: var(--pri);
+}
+
+.geomap {
+    position: relative;
+    height: 320px;
+    border-radius: 10px;
+    background: var(--bg);
+    overflow: hidden;
+    touch-action: none;
+    cursor: grab;
+}
+
+.geomap.dr {
+    cursor: grabbing;
+}
+
+.geomap svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.geoland {
+    fill: var(--bd);
+    stroke: var(--card);
+    stroke-width: .6;
+}
+
+[data-theme=dark] .geoland {
+    fill: #262838;
+    stroke: var(--bg);
+}
+
+.geopin {
+    cursor: pointer;
+}
+
+.geopin circle.sl {
+    opacity: 0;
+    transition: opacity .12s;
+}
+
+.geopin:hover circle.sl,
+.geopin.on circle.sl {
+    opacity: .5;
+}
+
+.geoson {
+    fill: none;
+    stroke-width: 2;
+    animation: geoping 1.8s ease-out infinite;
+    transform-origin: center;
+}
+
+.geoson.d {
+    animation-delay: .9s;
+}
+
+@keyframes geoping {
+    0% {
+        opacity: .9;
+        transform: scale(.6);
+    }
+
+    100% {
+        opacity: 0;
+        transform: scale(2.6);
+    }
+}
+
+.geotip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform: translate(-50%, -140%);
+    background: var(--tx);
+    color: var(--card);
+    font-size: 12px;
+    padding: 5px 9px;
+    border-radius: 7px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .12s;
+    z-index: 2;
+}
+
+.geomsub {
+    font-size: 12.5px;
+    color: var(--mut);
+    margin: 8px 0 2px;
+}
+
+.geoinfo {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-top: 12px;
+}
+
+.geolb {
+    font-size: 12px;
+    color: var(--mut);
+    margin-bottom: 4px;
+}
+
+.geoip {
+    font-family: var(--head);
+    font-weight: 600;
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+}
+
+.geopanel {
+    border: 1px solid var(--bd);
+    border-radius: 10px;
+    padding: 12px 14px;
+    min-height: 60px;
+}
+
+.geoni {
+    all: unset;
+    display: block;
+    width: 100%;
+    cursor: pointer;
+    padding: 7px 0;
+    border-bottom: 1px dashed var(--bd);
+    color: var(--tx);
+}
+
+.geoni:last-child {
+    border-bottom: 0;
+}
+
+.geoni:hover {
+    color: var(--pri);
+}
+
+.geoviewbtn {
+    all: unset;
+    cursor: pointer;
+    display: inline-block;
+    margin-top: 10px;
+    color: var(--pri);
+    font-weight: 600;
+    font-size: 13px;
+}
+
+@media (max-width: 760px) {
+    .geoinfo {
+        grid-template-columns: 1fr;
+    }
+
+    .geomap {
+        height: 240px;
+    }
+
+    .geotop .mu {
+        margin-right: 0;
+        flex: 1 1 100%;
+        order: 1;
+    }
+}

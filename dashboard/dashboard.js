@@ -1,250 +1,1115 @@
 /* =========================================================
-   DASHBOARD VIEW  (attack map + charts)
-   Needs world.js (map outlines, made by make_world.mjs).
-   Only this view is touched. render() is unchanged.
+   LOGO AND FETCH CONFIGURATION
    ========================================================= */
 
-// Where your Wazuh server is (the dashed line on the map ends here).
-const DMX_SERVER = { lat: 41.26, lon: -95.86, label: 'Server' };
+const LOGO = "M447 351 442 340 332 347ZM440 334 433 323 326 330ZM432 317 428 307 319 313ZM130 371 456 369 451 358 321 369 290 298 162 298ZM269 20 333 119 289 20ZM239 20 304 128 260 20ZM209 20 274 129 230 20ZM179 20 244 129 200 20ZM19 364 74 285 82 287 48 364 103 285 109 285 110 288 77 363 132 285 138 285 105 363 162 284 225 148 311 300 424 301 349 148 224 147 172 20 164 20Z";
 
-// IP -> location lookup. Replace with your own backend later,
-// e.g. ip => '/api/geo?ip=' + ip  (see dmxNorm for accepted shapes).
-const DMX_GEO_URL = ip => 'https://ipwho.is/' + encodeURIComponent(ip);
-const DMX_GEO_TTL = 30 * 864e5;
+const _fetch = window.fetch.bind(window);
 
-const DMX = {
-    V: { k: 1, x: 0, y: 0 }, k0: 1, fresh: true, cw: 1, ch: 1,
-    F: 'all', sel: '', svg: null, ro: null, rt: null,
-    P: [], busy: new Set(), geo: {}
+window.fetch = (u, o) =>
+    _fetch(u, o).then(r => {
+        if (r.status === 401 && location.pathname !== '/login') {
+            location.href = '/login';
+        }
+
+        return r;
+    });
+
+
+/* =========================================================
+   HELPER FUNCTIONS
+   ========================================================= */
+
+const $ = s => document.querySelector(s);
+
+const esc = s =>
+    String(s == null ? '' : s).replace(/[&<>"]/g, c => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;'
+    }[c]));
+
+
+/* =========================================================
+   LOGO AND FAVICON
+   ========================================================= */
+
+$('#logo').innerHTML = '<path d="' + LOGO + '"/>';
+
+$('#fav').href = "data:image/svg+xml," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 474 388">' +
+    '<path fill="#33336b" d="' + LOGO + '"/>' +
+    '</svg>'
+);
+
+
+/* =========================================================
+   APPLICATION STATE
+   ========================================================= */
+
+let S = {
+    tab: 'tickets',
+    f: 'all',
+    rt: 'batch',
+    d: [],
+    ST: [],
+    CL: [],
+    SLA: {},
+    open: new Set(),
+    q: '',
+    from: '',
+    to: '',
+    sev: '',
+    raw: '',
+    del: [],
+
+    fd1: '',
+    fd2: '',
+    fs: '',
+    fa: '',
+    fst: '',
+
+    pg: 1,
+    ps: 25,
+    sel: new Set(),
+
+    days: 14,
+
+    aud: [],
+    audRaw: '',
+    cur: null,
+    ap: 1,
+    aps: 25,
+    audMeta: null,
+
+    // Dashboard geo map (Attack origins).
+    geo: loadGeoCache(),
+    geoPending: new Set(),
+    mapSel: null,
+    _ipStats: null
 };
 
-try {
-    DMX.geo = JSON.parse(localStorage.getItem('awb.geo') || '{}');
-} catch (e) {
-}
+const TZ = {
+    timeZone: 'Asia/Manila'
+};
 
 
-/* ---------- location lookup ---------- */
+/* =========================================================
+   DATE AND TIME HELPERS
+   ========================================================= */
 
-const dmxPrivate = ip =>
-    !/^[\d.]+$|:/.test(ip) ||
-    /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip) ||
-    /^(::1|fe80|fc|fd)/i.test(ip);
+const when = ts => {
+    const d = new Date(ts);
 
-function dmxNorm(j) {
-    if (!j || j.success === false) return null;
+    return isNaN(d)
+        ? esc(ts)
+        : `<div>${d.toLocaleDateString('en-US', {
+            ...TZ,
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric'
+        })}</div>
+        <div class="mu">${d.toLocaleTimeString('en-US', {
+            ...TZ,
+            hour: 'numeric',
+            minute: '2-digit'
+        })}</div>`;
+};
 
-    const lat = +(j.latitude ?? j.lat), lon = +(j.longitude ?? j.lon);
+const fdt = ts => {
+    const d = new Date(ts);
 
-    if (!isFinite(lat) || !isFinite(lon) || (!lat && !lon)) return null;
+    return isNaN(d)
+        ? esc(ts)
+        : d.toLocaleString('en-US', {
+            ...TZ,
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+            second: '2-digit'
+        });
+};
 
-    const c = j.connection;
+const dayKey = ts =>
+    new Date(ts).toLocaleDateString('en-CA', TZ);
 
-    return {
-        lat, lon,
-        city: j.city || '',
-        cc: j.country || j.country_name || '',
-        asn: c ? 'AS' + c.asn + ' ' + (c.org || c.isp || '') : (j.asn || '')
-    };
-}
+const dur = s =>
+    s == null
+        ? '-'
+        : s < 60
+            ? s + ' s'
+            : s < 3600
+                ? Math.round(s / 60) + ' min'
+                : s < 86400
+                    ? (s / 3600).toFixed(1) + ' h'
+                    : (s / 86400).toFixed(1) + ' d';
 
-async function dmxGeoLoad(ips) {
-    const need = ips.filter(ip =>
-        !dmxPrivate(ip) &&
-        !DMX.busy.has(ip) &&
-        !(DMX.geo[ip] && Date.now() - DMX.geo[ip].t < DMX_GEO_TTL)
-    ).slice(0, 40);
 
-    if (!need.length) return;
+/* =========================================================
+   TICKET HELPERS
+   ========================================================= */
 
-    need.forEach(ip => DMX.busy.add(ip));
+const isOpen = t => !S.CL.includes(t.status);
 
-    let i = 0;
+const by = id => S.d.find(t => t.id === id);
 
-    const worker = async () => {
-        while (i < need.length) {
-            const ip = need[i++];
+const sevPill = t =>
+    `<span class="pill ${t.sev}">${t.sev}</span>`;
 
-            try {
-                const r = await fetch(DMX_GEO_URL(ip));
-                const g = dmxNorm(await r.json());
+const stSel = t =>
+    `<select class="st" data-v="${esc(t.status)}" data-st="${esc(t.id)}">
+        ${S.ST.map(s =>
+            `<option${s === t.status ? ' selected' : ''}>${s}</option>`
+        ).join('')}
+    </select>`;
 
-                DMX.geo[ip] = g ? { ...g, t: Date.now() } : { fail: 1, t: Date.now() };
-                DMX.busy.delete(ip);
-            } catch (e) {
-                setTimeout(() => DMX.busy.delete(ip), 60000);
-            }
+const dl = q =>
+    `<details class="dd">
+        <summary class="btn ghost">Download &#9662;</summary>
+        <div class="menu">
+            <a href="/api/report?fmt=pdf&${q}">PDF</a>
+            <a href="/api/report?fmt=xlsx&${q}">XLSX</a>
+        </div>
+    </details>`;
+
+
+/* =========================================================
+   USER / AUDIT ACTOR
+   ========================================================= */
+
+const showWho = () => {
+    $('#who').textContent =
+        localStorage.getItem('awb-actor') || 'Set your name';
+};
+
+const actor = () => {
+    let n = localStorage.getItem('awb-actor');
+
+    if (!n) {
+        n = (prompt('Your name, for the audit trail:') || '')
+            .trim()
+            .slice(0, 40);
+
+        if (n) {
+            localStorage.setItem('awb-actor', n);
+            showWho();
         }
-    };
+    }
 
-    await Promise.all([worker(), worker(), worker(), worker()]);
+    return n || 'unknown';
+};
+
+
+/* =========================================================
+   API POST HELPER
+   ========================================================= */
+
+const post = (u, b) =>
+    fetch(u, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-AWB': '1'
+        },
+        body: JSON.stringify({
+            ...b,
+            actor: actor()
+        })
+    });
+
+
+/* =========================================================
+   TICKET FILTERING AND PAGINATION
+   ========================================================= */
+
+function flist() {
+    const all = S.d;
+
+    const list =
+        S.f === 'batch'
+            ? all.filter(t => t.kind === 'batch')
+            : S.f === 'incident'
+                ? all.filter(t => t.kind === 'incident')
+                : S.f === 'open'
+                    ? all.filter(isOpen)
+                    : S.f === 'overdue'
+                        ? all.filter(t => t.overdue)
+                        : all.filter(t =>
+                            t.kind === 'batch' ||
+                            !t.batch ||
+                            !by(t.batch)
+                        );
+
+    const q = S.q.toLowerCase();
+
+    return list.filter(t =>
+        (!q || [
+            t.id,
+            t.rule,
+            t.desc,
+            t.agent,
+            t.ip,
+            t.sev,
+            t.assignee
+        ].join(' ').toLowerCase().includes(q)) &&
+
+        (!S.fd1 || dayKey(t.ts) >= S.fd1) &&
+        (!S.fd2 || dayKey(t.ts) <= S.fd2) &&
+        (!S.fs || t.sev === S.fs) &&
+        (!S.fa || t.agent === S.fa) &&
+        (!S.fst || t.status === S.fst)
+    );
+}
+
+function pageList() {
+    const l = flist();
+    const pages = Math.max(1, Math.ceil(l.length / S.ps));
+
+    if (S.pg > pages) {
+        S.pg = pages;
+    }
+
+    return l.slice(
+        (S.pg - 1) * S.ps,
+        S.pg * S.ps
+    );
+}
+
+
+/* =========================================================
+   DATE RANGE FILTER
+   ========================================================= */
+
+const fk = k =>
+    new Date(k + 'T00:00:00Z').toLocaleDateString('en-US', {
+        timeZone: 'UTC',
+        month: 'short',
+        day: 'numeric'
+    });
+
+const fky = k =>
+    new Date(k + 'T00:00:00Z').toLocaleDateString('en-US', {
+        timeZone: 'UTC',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+    });
+
+const rngLabel = (a, b) =>
+    !S[a] && !S[b]
+        ? 'Any date'
+        : S[a] && S[b]
+            ? (S[a] === S[b]
+                ? fky(S[a])
+                : fk(S[a]) + ' - ' + fky(S[b]))
+            : S[a]
+                ? 'From ' + fky(S[a])
+                : 'Until ' + fky(S[b]);
+
+function applyRng(k, a, b) {
+    const n = dayKey(Date.now());
+
+    if (k === 'all') {
+        S[a] = S[b] = '';
+    } else if (k === 'today') {
+        S[a] = S[b] = n;
+    } else if (k === 'yest') {
+        S[a] = S[b] = dayKey(Date.now() - 864e5);
+    } else if (k === 'month') {
+        S[a] = n.slice(0, 8) + '01';
+        S[b] = n;
+    } else {
+        S[a] = dayKey(Date.now() - (+k - 1) * 864e5);
+        S[b] = n;
+    }
+
+    S.pg = 1;
+    render();
+}
+
+function rangePicker(a, b) {
+    const on = !!(S[a] || S[b]);
+
+    return `<details class="dd rng">
+        <summary class="btn ghost${on ? ' act' : ''}">
+            <svg class="i" viewBox="0 0 24 24"
+                style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">
+                <rect x="3" y="5" width="18" height="16" rx="2"/>
+                <path d="M3 10h18M8 3v4M16 3v4"/>
+            </svg>
+            ${rngLabel(a, b)} &#9662;
+        </summary>
+
+        <div class="menu" data-ra="${a}" data-rb="${b}">
+            ${[
+                ['today', 'Today'],
+                ['yest', 'Yesterday'],
+                ['7', 'Last 7 days'],
+                ['30', 'Last 30 days'],
+                ['month', 'This month'],
+                ['all', 'Any date']
+            ].map(([k, l]) =>
+                `<button class="pre" data-rng="${k}">${l}</button>`
+            ).join('')}
+
+            <div class="rc">
+                <label class="mu">
+                    From
+                    <input type="date" id="rng1" value="${S[a]}">
+                </label>
+
+                <label class="mu">
+                    To
+                    <input type="date" id="rng2" value="${S[b]}">
+                </label>
+
+                <button class="btn" data-rapply="1">Apply</button>
+            </div>
+        </div>
+    </details>`;
+}
+
+
+/* =========================================================
+   AGENT LIST
+   ========================================================= */
+
+const agentList = a => {
+    const p = String(a || '').split(', ').filter(Boolean);
+
+    return p.length
+        ? p.map((x, i) =>
+            '<span class="ag">' +
+            esc(x) +
+            (i < p.length - 1 ? ',' : '') +
+            '</span>'
+        ).join(' ')
+        : '-';
+};
+
+
+/* =========================================================
+   TICKET TABLE ROW
+   ========================================================= */
+
+function ticketRow(t, kid, last) {
+    const b = t.kind === 'batch';
+    const na = (t.alerts || []).length;
+    const n = na || t.children.length;
+    const unit = na ? 'alert' : 'ticket';
+    const op = b && S.open.has(t.id) && S.f !== 'open';
+
+    const chip = b
+        ? (
+            n
+                ? `<button class="exp${op ? ' open' : ''}"
+                    data-tog="${esc(t.id)}"
+                    title="${op ? 'Hide' : 'Show'} what is inside this batch">
+
+                    <svg class="i" viewBox="0 0 24 24">
+                        <path d="M9 6l6 6-6 6"/>
+                    </svg>
+
+                    ${op ? 'Hide ' + unit + 's' : n + ' ' + unit + (n === 1 ? '' : 's')}
+                </button>`
+                : '<div class="mu" style="margin-top:6px">Nothing linked</div>'
+        )
+        : '';
+
+    const cls = [
+        kid ? 'kid' : '',
+        last ? 'last' : '',
+        b ? 'bt' : '',
+        op ? 'on' : '',
+        t.overdue ? 'over' : ''
+    ].filter(Boolean).join(' ');
+
+    return `<tr data-row="${esc(t.id)}" class="${cls}">
+        <td class="c1">
+            ${kid
+                ? ''
+                : `<input type="checkbox" class="chk"
+                    data-sel="${esc(t.id)}"
+                    ${S.sel.has(t.id) ? ' checked' : ''}>`
+            }
+        </td>
+
+        <td class="nw">
+            ${kid ? '<span class="br">&#8627;</span>' : ''}
+            <span style="display:inline-block;vertical-align:top">
+                ${when(t.ts)}
+            </span>
+        </td>
+
+        <td class="nw id">
+            <div>
+                <span class="tid">${esc(t.id)}</span>
+                ${b ? '<span class="tag">Batch</span>' : ''}
+                ${t.overdue ? '<span class="late">Overdue</span>' : ''}
+                ${t.has_note ? ' <span class="mu" title="Has notes">&#9998;</span>' : ''}
+            </div>
+            ${chip}
+        </td>
+
+        <td>${esc(t.rule) || '-'}</td>
+        <td class="sm">${esc(t.desc) || '-'}</td>
+        <td>${b ? n : '1'}</td>
+        <td>${sevPill(t)}</td>
+        <td>${agentList(t.agent)}</td>
+        <td class="nw">${esc(t.ip) || '-'}</td>
+        <td class="nw">
+            ${esc(t.assignee) || '<span class="mu">Unassigned</span>'}
+        </td>
+        <td>${stSel(t)}</td>
+        <td>
+            <button class="ib txt" data-del="${esc(t.id)}">Delete</button>
+        </td>
+    </tr>`;
+}
+
+
+/* =========================================================
+   ALERT ROW
+   ========================================================= */
+
+function alertRow(a, last, bid, i) {
+    return `<tr class="kid al${last ? ' last' : ''}">
+        <td class="c1"></td>
+
+        <td class="nw">
+            <span class="br">&#8627;</span>
+            <span style="display:inline-block;vertical-align:top">
+                ${when(a.ts)}
+            </span>
+        </td>
+
+        <td class="nw mu">Alert only</td>
+        <td>${esc(a.rule) || '-'}</td>
+        <td class="sm">${esc(a.desc) || '-'}</td>
+        <td>1</td>
+        <td>${sevPill(a)}</td>
+        <td>${agentList(a.agent)}</td>
+        <td class="nw">${esc(a.ip) || '-'}</td>
+        <td class="nw mu">-</td>
+
+        <td class="nw">
+            <button class="ib txt"
+                data-mk="${esc(bid)}"
+                data-mi="${i}"
+                data-mr="${esc(a.rule)}">
+                Create ticket
+            </button>
+        </td>
+
+        <td></td>
+    </tr>`;
+}
+
+
+/* =========================================================
+   BATCH TICKET ROWS
+   ========================================================= */
+
+function batchRows(t) {
+    const al = t.alerts || [];
+    const inAl = new Set(
+        al.map(a => a.ticket).filter(Boolean)
+    );
+
+    const items = [];
+
+    al.forEach((a, i) => {
+        const k = a.ticket && by(a.ticket);
+        items.push(k ? { k } : { a, i });
+    });
+
+    t.children
+        .map(by)
+        .filter(Boolean)
+        .filter(k => !inAl.has(k.id))
+        .forEach(k => items.push({ k }));
+
+    const n = items.length;
+    const wt = items.filter(x => x.k).length;
+    const noT = al.length - al.filter(a => a.ticket && by(a.ticket)).length;
+    const word = al.length ? 'alert' : 'ticket';
+    const id = esc(t.id);
+
+    const acts = `<span class="acts">
+        <button class="btn ghost"
+            data-bs="Acknowledged"
+            data-bid="${id}">
+            Acknowledge all
+        </button>
+
+        <button class="btn ghost"
+            data-bs="Resolved"
+            data-bid="${id}">
+            Resolve all
+        </button>
+
+        ${noT
+            ? `<button class="btn ghost"
+                data-bmk="${id}"
+                data-bn="${noT}">
+                Create ${noT} ticket${noT === 1 ? '' : 's'}
+            </button>`
+            : ''
+        }
+    </span>`;
+
+    let h = `<tr class="bh">
+        <td colspan="12">
+            <b>${n} ${word}${n === 1 ? '' : 's'} inside batch ${id}</b>
+            <span>
+                ${al.length
+                    ? wt + ' of ' + al.length + ' have an individual ticket.'
+                    : 'Click a ticket to see its details.'
+                }
+            </span>
+            ${acts}
+        </td>
+    </tr>`;
+
+    items.forEach((x, i) => {
+        h += x.k
+            ? ticketRow(x.k, true, i === n - 1)
+            : alertRow(x.a, i === n - 1, t.id, x.i);
+    });
+
+    return h;
+}
+
+
+/* =========================================================
+   BATCH ACTION HANDLER
+   ========================================================= */
+
+async function bact(url, body, ask) {
+    if (ask && !confirm(ask)) {
+        return;
+    }
+
+    const r = await post(url, body);
+    const j = await r.json().catch(() => ({}));
+
+    if (!r.ok) {
+        alert(j.error || 'That did not work.');
+        return;
+    }
+
+    await load(true);
+}
+
+
+/* =========================================================
+   TICKET HISTORY VIEW
+   ========================================================= */
+
+function tickets() {
+    const all = S.d;
+
+    const batches = all.filter(t => t.kind === 'batch');
+    const inc = all.filter(t => t.kind === 'incident');
+    const over = all.filter(t => t.overdue);
+
+    const card = (k, l, n) =>
+        `<button class="stat${S.f === k ? ' on' : ''}" data-f="${k}">
+            <small>${l}</small>
+            <b>${n}</b>
+        </button>`;
+
+    const list = flist();
+    const pages = Math.max(1, Math.ceil(list.length / S.ps));
+
+    if (S.pg > pages) {
+        S.pg = pages;
+    }
+
+    const from = (S.pg - 1) * S.ps;
+    const page = list.slice(from, from + S.ps);
+
+    let rows = '';
+
+    page.forEach(t => {
+        rows += ticketRow(t, false);
+
+        if (t.kind === 'batch' && S.open.has(t.id) && S.f !== 'open') {
+            rows += batchRows(t);
+        }
+    });
+
+    const agents = [
+        ...new Set(all.map(t => t.agent).filter(Boolean))
+    ].sort();
+
+    const opt = (arr, v) =>
+        arr.map(x =>
+            `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`
+        ).join('');
+
+    const allOn = page.length && page.every(t => S.sel.has(t.id));
+
+    const bulk = S.sel.size
+        ? `<div class="bulk">
+            <b>${S.sel.size} selected</b>
+
+            <select id="bst">
+                ${S.ST.map(s => `<option>${s}</option>`).join('')}
+            </select>
+
+            <button class="btn" data-bapply="1">Apply status</button>
+            <button class="btn red" data-bdel="1">Delete</button>
+            <button class="btn ghost" data-bclr="1">Clear selection</button>
+        </div>`
+        : '';
+
+    return `
+        <h2>Ticket history</h2>
+        <p class="d">
+            Every alert and batch report sent from Wazuh. Click a row for details.
+        </p>
+
+        <div class="stats">
+            ${card('all', 'Total tickets', all.length)}
+            ${card('batch', 'Batch reports', batches.length)}
+            ${card('incident', 'Individual incidents', inc.length)}
+            ${card('open', 'Open', all.filter(isOpen).length)}
+            ${card('overdue', 'Overdue', over.length)}
+        </div>
+
+        <div class="bar">
+            <input id="q"
+                placeholder="Search ticket, rule, agent, IP or assignee"
+                value="${esc(S.q)}"
+                style="min-width:280px">
+
+            ${rangePicker('fd1', 'fd2')}
+
+            <select data-k="fs">
+                <option value="">Any severity</option>
+                ${opt(['Critical', 'High'], S.fs)}
+            </select>
+
+            <select data-k="fa">
+                <option value="">Any agent</option>
+                ${opt(agents, S.fa)}
+            </select>
+
+            <select data-k="fst">
+                <option value="">Any status</option>
+                ${opt(S.ST, S.fst)}
+            </select>
+
+            <button class="btn ghost" data-clr="1">Clear filters</button>
+        </div>
+
+        ${bulk}
+
+        <div class="card">
+            <table class="tk">
+                <tr>
+                    <th class="c1">
+                        <input type="checkbox" class="chk"
+                            data-all="1"
+                            ${allOn ? ' checked' : ''}
+                            title="Select this page">
+                    </th>
+                    <th>Date (UTC+8)</th>
+                    <th>Ticket</th>
+                    <th>Rule</th>
+                    <th>Summary</th>
+                    <th>Alerts</th>
+                    <th>Severity</th>
+                    <th>Agent</th>
+                    <th>Source IP</th>
+                    <th>Assignee</th>
+                    <th>Status</th>
+                    <th></th>
+                </tr>
+
+                ${rows}
+            </table>
+
+            ${rows
+                ? ''
+                : '<div class="empty">No tickets match this view.</div>'
+            }
+        </div>
+
+        <div class="pager">
+            <span class="mu">
+                Showing ${list.length ? from + 1 : 0}-${Math.min(from + S.ps, list.length)}
+                of ${list.length}
+            </span>
+
+            <span style="display:flex;gap:10px;align-items:center">
+                <button class="btn ghost"
+                    data-pg="-1"
+                    ${S.pg <= 1 ? ' disabled' : ''}>
+                    Previous
+                </button>
+
+                <span class="mu">Page ${S.pg} of ${pages}</span>
+
+                <button class="btn ghost"
+                    data-pg="1"
+                    ${S.pg >= pages ? ' disabled' : ''}>
+                    Next
+                </button>
+
+                <select data-k="ps">
+                    ${[10, 25, 50, 100].map(n =>
+                        `<option value="${n}"${n === S.ps ? ' selected' : ''}>
+                            ${n} per page
+                        </option>`
+                    ).join('')}
+                </select>
+            </span>
+        </div>
+    `;
+}
+
+
+/* =========================================================
+   DASHBOARD GEO MAP (Attack origins)
+
+   The real backend only gives us the raw source IP per
+   ticket (t.ip) - no coordinates, ASN or risk score. We
+   resolve coordinates/ASN client-side via a free HTTPS
+   GeoIP API (ipwho.is, no key required) and cache results
+   in localStorage so repeat visits don't re-resolve the
+   same IPs. "Risk" is a local heuristic computed from real
+   ticket volume/severity/overdue data - not threat intel.
+   ========================================================= */
+
+function loadGeoCache() {
+    try {
+        return JSON.parse(localStorage.getItem('awb-geo-cache') || '{}');
+    } catch (e) {
+        return {};
+    }
+}
+
+let geoSaveT;
+
+function saveGeoCache() {
+    clearTimeout(geoSaveT);
+
+    geoSaveT = setTimeout(() => {
+        try {
+            localStorage.setItem('awb-geo-cache', JSON.stringify(S.geo));
+        } catch (e) {
+        }
+    }, 400);
+}
+
+const PRIVATE_IP =
+    /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
+
+let geoRenderT;
+
+function geoResolved() {
+    clearTimeout(geoRenderT);
+
+    geoRenderT = setTimeout(() => {
+        if (S.tab === 'dash') {
+            S._ipStats = null;
+            render();
+        }
+    }, 300);
+}
+
+async function geoLookup(ip) {
+    if (S.geo[ip] || S.geoPending.has(ip)) {
+        return;
+    }
+
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip) || PRIVATE_IP.test(ip)) {
+        S.geo[ip] = { fail: true };
+        return;
+    }
+
+    S.geoPending.add(ip);
 
     try {
-        localStorage.setItem('awb.geo', JSON.stringify(DMX.geo));
+        const r = await fetch('https://ipwho.is/' + ip);
+        const j = await r.json();
+
+        S.geo[ip] = (j && j.success !== false && j.latitude != null)
+            ? {
+                lat: j.latitude,
+                lon: j.longitude,
+                city: j.city || '',
+                country: j.country || '',
+                asn: (j.connection && (j.connection.isp || j.connection.org)) || ''
+            }
+            : { fail: true };
+
     } catch (e) {
+        S.geo[ip] = { fail: true };
+
+    } finally {
+        S.geoPending.delete(ip);
+        saveGeoCache();
+        geoResolved();
+    }
+}
+
+function queueGeoLookups(ips) {
+    const todo = ips.filter(ip => !S.geo[ip] && !S.geoPending.has(ip));
+    let i = 0;
+
+    const next = () => {
+        if (i >= todo.length) {
+            return;
+        }
+
+        geoLookup(todo[i++]).finally(next);
+    };
+
+    // Resolve a few IPs at a time instead of all at once.
+    for (let w = 0; w < 3; w++) {
+        next();
+    }
+}
+
+function geoProject(lon, lat) {
+    return [(lon + 180) / 360 * 960, (90 - lat) / 180 * 480];
+}
+
+const riskCol = r =>
+    r >= 70 ? 'var(--crit)' : r >= 40 ? 'var(--high)' : 'var(--live)';
+
+const riskBg = r =>
+    r >= 70 ? 'var(--critbg)' : r >= 40 ? 'var(--highbg)' : 'var(--accent2bg)';
+
+function kpiDelta(cur, prev) {
+    if (!prev) {
+        return cur > 0 ? '<span class="dl up">new</span>' : '';
     }
 
-    if ($('#m-mw')) dmxPaint();
-}
+    const d = Math.round((cur - prev) / prev * 100);
 
-
-/* ---------- map maths (same projection as world.js) ---------- */
-
-function dmxProj(lat, lon) {
-    const l = lon * Math.PI / 180, p = lat * Math.PI / 180,
-        p2 = p * p, p4 = p2 * p2;
-
-    return [
-        WORLD.tx + WORLD.k * l * (0.8707 - 0.131979 * p2 + p4 * (-0.013791 + p4 * (0.003971 * p2 - 0.001529 * p4))),
-        WORLD.ty - WORLD.k * p * (1.007226 + p2 * (0.015085 + p4 * (-0.044475 + 0.028874 * p2 - 0.005916 * p4)))
-    ];
-}
-
-function dmxFit() {
-    const r = $('#m-mw').getBoundingClientRect(), V = DMX.V,
-        was = V.k <= DMX.k0 * 1.001;
-
-    DMX.cw = r.width;
-    DMX.ch = r.height;
-    DMX.svg.setAttribute('width', r.width);
-    DMX.svg.setAttribute('height', r.height);
-    DMX.k0 = Math.min(r.width / 960, r.height / 480);
-
-    if (DMX.fresh || was) {
-        V.k = DMX.k0;
-        DMX.fresh = false;
+    if (d === 0) {
+        return '<span class="dl" style="color:var(--mut)">flat</span>';
     }
 
-    dmxApply();
+    return `<span class="dl ${d > 0 ? 'up' : 'dn'}">` +
+        `${d > 0 ? '&#9650;' : '&#9660;'} ${Math.abs(d)}%</span>`;
 }
 
-function dmxApply() {
-    const V = DMX.V, w = 960 * V.k, h = 480 * V.k;
+// Aggregate real tickets into one row per source IP.
+function ipGeoStats(inc, allTickets) {
+    const m = {};
 
-    V.x = w <= DMX.cw ? (DMX.cw - w) / 2 : Math.min(0, Math.max(DMX.cw - w, V.x));
-    V.y = h <= DMX.ch ? (DMX.ch - h) / 2 : Math.min(0, Math.max(DMX.ch - h, V.y));
+    inc.forEach(t => {
+        if (!t.ip) {
+            return;
+        }
 
-    $('#m-world').setAttribute('transform', `translate(${V.x} ${V.y}) scale(${V.k})`);
-    dmxPlace();
+        if (!m[t.ip]) {
+            m[t.ip] = { ip: t.ip, n: 0, crit: 0, high: 0, over: false, rules: {} };
+        }
 
-    clearTimeout(DMX.rt);
-    DMX.rt = setTimeout(dmxPins, 120);
+        const o = m[t.ip];
+
+        o.n++;
+        if (t.sev === 'Critical') o.crit++;
+        if (t.sev === 'High') o.high++;
+        if (t.overdue) o.over = true;
+
+        const rk = (t.rule || 'Unknown rule') + (t.desc ? ' - ' + t.desc : '');
+        o.rules[rk] = (o.rules[rk] || 0) + 1;
+    });
+
+    const first = {};
+
+    allTickets.forEach(t => {
+        if (!t.ip) {
+            return;
+        }
+
+        if (!(t.ip in first) || t.ts < first[t.ip]) {
+            first[t.ip] = t.ts;
+        }
+    });
+
+    const maxN = Math.max(1, ...Object.values(m).map(o => o.n));
+    const now = Date.now();
+
+    return Object.values(m).map(o => {
+        const freq = o.n / maxN;
+        const sevW = (o.crit * 3 + o.high) / Math.max(1, o.n * 3);
+        const risk = Math.max(1, Math.min(100,
+            Math.round(freq * 45 + sevW * 40 + (o.over ? 15 : 0))
+        ));
+
+        return {
+            ...o,
+            risk,
+            isNew: (now - (first[o.ip] ?? 0)) < 864e5,
+            topRule: Object.entries(o.rules).sort((a, b) => b[1] - a[1])[0]?.[0] || '-',
+            geo: S.geo[o.ip] || null
+        };
+    }).sort((a, b) => b.n - a.n);
 }
 
-function dmxZoom(px, py, f) {
-    const V = DMX.V, nk = Math.min(DMX.k0 * 40, Math.max(DMX.k0, V.k * f));
+function gmRows() {
+    if (!S._ipStats) {
+        const n = S.days;
+        const keys = [];
 
-    f = nk / V.k;
-    V.x = px - (px - V.x) * f;
-    V.y = py - (py - V.y) * f;
-    V.k = nk;
-    dmxApply();
+        for (let i = n - 1; i >= 0; i--) {
+            keys.push(dayKey(Date.now() - i * 864e5));
+        }
+
+        const inc = S.d.filter(t =>
+            t.kind === 'incident' &&
+            keys.includes(dayKey(t.ts))
+        );
+
+        S._ipStats = ipGeoStats(inc, S.d);
+    }
+
+    return S._ipStats;
 }
 
-function dmxFocus(x, y, t) {
-    const V = DMX.V;
+function gmVisible() {
+    return gmRows().filter(r => r.geo && !r.geo.fail && r.geo.lat != null);
+}
 
-    t = Math.min(DMX.k0 * 40, Math.max(V.k, t));
+let gmV = { k: 1, x: 0, y: 0 };
+let gmK0 = 1;
+let gmCW = 1;
+let gmCH = 1;
+let gmFresh = true;
+let gmRO = null;
+let gmReclusterT = null;
 
-    const f = V.k, fx = V.x, fy = V.y,
-        tx = DMX.cw / 2 - x * t, ty = DMX.ch / 2 - y * t, t0 = performance.now();
+function gmClamp() {
+    const w = 960 * gmV.k;
+    const h = 480 * gmV.k;
 
-    const step = n => {
-        const u = Math.min(1, (n - t0) / 400), e = 1 - Math.pow(1 - u, 3);
+    gmV.x = w <= gmCW ? (gmCW - w) / 2 : Math.min(0, Math.max(gmCW - w, gmV.x));
+    gmV.y = h <= gmCH ? (gmCH - h) / 2 : Math.min(0, Math.max(gmCH - h, gmV.y));
+}
 
-        V.k = f + (t - f) * e;
-        V.x = fx + (tx - fx) * e;
-        V.y = fy + (ty - fy) * e;
-        dmxApply();
+function gmApply() {
+    gmClamp();
 
-        if (u < 1) requestAnimationFrame(step);
+    const w = $('#geoworld');
+
+    if (w) {
+        w.setAttribute('transform', `translate(${gmV.x} ${gmV.y}) scale(${gmV.k})`);
+    }
+
+    gmPlace();
+
+    clearTimeout(gmReclusterT);
+    gmReclusterT = setTimeout(gmPins, 120);
+}
+
+function gmFit() {
+    const mw = $('#geomw');
+
+    if (!mw) {
+        return;
+    }
+
+    const r = mw.getBoundingClientRect();
+
+    gmCW = r.width || 1;
+    gmCH = r.height || 1;
+
+    const ms = $('#geoms');
+
+    if (ms) {
+        ms.setAttribute('width', gmCW);
+        ms.setAttribute('height', gmCH);
+    }
+
+    const was = gmV.k <= gmK0 * 1.001;
+
+    gmK0 = Math.min(gmCW / 960, gmCH / 480) || 1;
+
+    if (gmFresh || was) {
+        gmV.k = gmK0;
+        gmV.x = (gmCW - 960 * gmK0) / 2;
+        gmV.y = (gmCH - 480 * gmK0) / 2;
+        gmFresh = false;
+    }
+
+    gmApply();
+}
+
+function gmZoomAt(px, py, f) {
+    const nk = Math.min(gmK0 * 40, Math.max(gmK0, gmV.k * f));
+
+    f = nk / gmV.k;
+    gmV.x = px - (px - gmV.x) * f;
+    gmV.y = py - (py - gmV.y) * f;
+    gmV.k = nk;
+
+    gmApply();
+}
+
+function gmFocus(x, y, t) {
+    t = Math.min(gmK0 * 40, Math.max(gmV.k, t));
+
+    const f = gmV.k;
+    const fx = gmV.x;
+    const fy = gmV.y;
+    const tx = gmCW / 2 - x * t;
+    const ty = gmCH / 2 - y * t;
+    const t0 = performance.now();
+
+    const step = now => {
+        const u = Math.min(1, (now - t0) / 400);
+        const e = 1 - Math.pow(1 - u, 3);
+
+        gmV.k = f + (t - f) * e;
+        gmV.x = fx + (tx - fx) * e;
+        gmV.y = fy + (ty - fy) * e;
+
+        gmApply();
+
+        if (u < 1) {
+            requestAnimationFrame(step);
+        }
     };
 
     requestAnimationFrame(step);
 }
 
+function gmClusters() {
+    const v = gmVisible();
+    const used = new Set();
+    const out = [];
 
-/* ---------- data ---------- */
-
-function dmxData() {
-    const n = S.days, DAY = 864e5, inc = S.d.filter(t => t.kind === 'incident'),
-        keys = [], pkeys = [];
-
-    for (let i = n - 1; i >= 0; i--) keys.push(dayKey(Date.now() - i * DAY));
-    for (let i = 2 * n - 1; i >= n; i--) pkeys.push(dayKey(Date.now() - i * DAY));
-
-    const cur = inc.filter(t => keys.includes(dayKey(t.ts))),
-        prev = inc.filter(t => pkeys.includes(dayKey(t.ts))),
-        first = {}, agg = {};
-
-    inc.forEach(t => {
-        const ms = +new Date(t.ts);
-
-        if (t.ip && (!(t.ip in first) || ms < first[t.ip])) first[t.ip] = ms;
-    });
-
-    cur.forEach(t => {
-        if (!t.ip) return;
-
-        const a = agg[t.ip] || (agg[t.ip] = { ip: t.ip, c: 0, h: 0, last: 0 });
-
-        t.sev === 'Critical' ? a.c++ : a.h++;
-        a.last = Math.max(a.last, +new Date(t.ts));
-    });
-
-    let unloc = 0;
-    const P = [];
-
-    Object.values(agg).forEach(a => {
-        const g = DMX.geo[a.ip];
-
-        if (!g || g.fail) {
-            unloc++;
+    v.forEach(r => {
+        if (used.has(r.ip)) {
             return;
         }
 
-        const [x, y] = dmxProj(g.lat, g.lon);
+        const grp = [r];
+        used.add(r.ip);
 
-        P.push({
-            ...a, ...g, x, y,
-            n: a.c + a.h,
-            nw: first[a.ip] >= Date.now() - DAY
-        });
-    });
+        const [x1, y1] = geoProject(r.geo.lon, r.geo.lat);
 
-    P.sort((a, b) => b.n - a.n);
+        v.forEach(r2 => {
+            if (r2.ip !== r.ip && !used.has(r2.ip)) {
+                const [x2, y2] = geoProject(r2.geo.lon, r2.geo.lat);
+                const dx = (x1 - x2) * gmV.k;
+                const dy = (y1 - y2) * gmV.k;
 
-    return { n, inc, keys, pkeys, cur, prev, first, P, unloc, ips: Object.keys(agg) };
-}
-
-const dmxCnt = p =>
-    DMX.F === 'c' ? p.c : DMX.F === 'h' ? p.h : p.n;
-
-const dmxVis = () =>
-    DMX.P.map((p, i) => i).filter(i => dmxCnt(DMX.P[i]) > 0);
-
-const dmxCol = p =>
-    DMX.F === 'c' ? 'var(--m-crit)'
-        : DMX.F === 'h' ? 'var(--m-high)'
-            : p.c > 0 ? 'var(--m-crit)' : 'var(--m-high)';
-
-
-/* ---------- pins, clusters, glow ---------- */
-
-function dmxClusters() {
-    const v = dmxVis(), used = new Set(), out = [], P = DMX.P;
-
-    v.forEach(i => {
-        if (used.has(i)) return;
-
-        const grp = [i];
-        used.add(i);
-
-        v.forEach(j => {
-            if (j !== i && !used.has(j) &&
-                Math.hypot((P[i].x - P[j].x) * DMX.V.k, (P[i].y - P[j].y) * DMX.V.k) < 26) {
-                grp.push(j);
-                used.add(j);
+                if (Math.hypot(dx, dy) < 26) {
+                    grp.push(r2);
+                    used.add(r2.ip);
+                }
             }
         });
 
@@ -254,384 +1119,273 @@ function dmxClusters() {
     return out;
 }
 
-function dmxPlace() {
-    const P = DMX.P, k = DMX.V.k;
+function gmPlace() {
+    const rows = gmRows();
 
-    document.querySelectorAll('#m-gp .pin').forEach(g => {
+    document.querySelectorAll('#geopins .geopin').forEach(g => {
         let x, y;
 
         if (g.dataset.cl) {
-            const ix = g.dataset.cl.split(',').map(Number);
+            const ips = g.dataset.cl.split('|');
+            const pts = ips
+                .map(ip => rows.find(r => r.ip === ip))
+                .filter(r => r && r.geo)
+                .map(r => geoProject(r.geo.lon, r.geo.lat));
 
-            x = ix.reduce((a, i) => a + P[i].x, 0) / ix.length;
-            y = ix.reduce((a, i) => a + P[i].y, 0) / ix.length;
+            if (!pts.length) {
+                return;
+            }
+
+            x = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+            y = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+
         } else {
-            x = P[g.dataset.i].x;
-            y = P[g.dataset.i].y;
+            const r = rows.find(r => r.ip === g.dataset.ip);
+
+            if (!r || !r.geo) {
+                return;
+            }
+
+            [x, y] = geoProject(r.geo.lon, r.geo.lat);
         }
 
-        g.setAttribute('transform', `translate(${x} ${y}) scale(${1 / k})`);
+        g.setAttribute('transform', `translate(${x} ${y}) scale(${1 / gmV.k})`);
     });
-
-    const s = $('#m-gs');
-
-    if (s) {
-        const q = dmxProj(DMX_SERVER.lat, DMX_SERVER.lon);
-        s.setAttribute('transform', `translate(${q[0]} ${q[1]}) scale(${1 / k})`);
-    }
 }
 
-function dmxHeat() {
-    const by = {};
+function gmHeat() {
+    const v = gmVisible();
+    const byC = {};
 
-    dmxVis().forEach(i => {
-        const p = DMX.P[i], o = by[p.cc] || (by[p.cc] = { x: 0, y: 0, n: 0, c: 0 });
+    v.forEach(r => {
+        const k = r.geo.country || '?';
 
-        o.x += p.x;
-        o.y += p.y;
-        o.n++;
-        o.c += dmxCnt(p);
+        if (!byC[k]) {
+            byC[k] = { x: 0, y: 0, n: 0, c: 0 };
+        }
+
+        const [x, y] = geoProject(r.geo.lon, r.geo.lat);
+
+        byC[k].x += x;
+        byC[k].y += y;
+        byC[k].n++;
+        byC[k].c += r.n;
     });
 
-    const mx = Math.max(1, ...Object.values(by).map(o => o.c));
+    const mx = Math.max(1, ...Object.values(byC).map(o => o.c));
+    let g = '';
 
-    $('#m-heat').innerHTML = Object.values(by).map(o => {
+    Object.values(byC).forEach(o => {
+        const cx = o.x / o.n;
+        const cy = o.y / o.n;
         const t = o.c / mx;
 
-        return `<circle cx="${o.x / o.n}" cy="${o.y / o.n}" r="${(10 + t * 34).toFixed(1)}" fill="var(--pri)" opacity="${(.1 + t * .26).toFixed(2)}"/>`;
-    }).join('');
+        g += `<circle cx="${cx}" cy="${cy}" r="${(10 + t * 34).toFixed(1)}" ` +
+            `fill="var(--pri)" opacity="${(.08 + t * .24).toFixed(2)}"/>`;
+    });
+
+    const el = $('#geoheat');
+
+    if (el) {
+        el.innerHTML = g;
+    }
 }
 
-function dmxPins() {
-    if (!$('#m-gp')) return;
+const gmCol = r => r.crit > 0 ? 'var(--crit)' : 'var(--high)';
 
-    const P = DMX.P, v = dmxVis();
-    let S0 = P.findIndex(p => p.ip === DMX.sel);
+function gmPins() {
+    const v = gmVisible();
 
-    if (!v.includes(S0)) {
-        S0 = v.length ? v[0] : -1;
-        DMX.sel = S0 >= 0 ? P[S0].ip : '';
+    if (S.mapSel && !v.find(r => r.ip === S.mapSel)) {
+        S.mapSel = null;
     }
 
-    let g = `<g id="m-gs"><rect x="-4" y="-4" width="8" height="8" rx="2" fill="var(--m-srv)" stroke="var(--card)" stroke-width="1.2"/><text y="-9" font-size="8" text-anchor="middle" fill="var(--tx)">${esc(DMX_SERVER.label)}</text></g>`;
+    if (!S.mapSel && v.length) {
+        S.mapSel = v[0].ip;
+    }
 
-    dmxClusters().forEach(grp => {
+    let g = '';
+
+    gmClusters().forEach(grp => {
         if (grp.length > 1) {
-            const c = grp.some(i => P[i].c > 0) ? 'var(--m-crit)' : 'var(--m-high)',
-                n = Math.min(3, grp.length),
-                off = [[0, -3.4], [3, 2], [-3, 2]];
+            const c = grp.some(r => r.crit > 0) ? 'var(--crit)' : 'var(--high)';
+            const n = Math.min(3, grp.length);
+            const off = [[0, -3.4], [3, 2], [-3, 2]];
             let dots = '';
 
             for (let d = n - 1; d >= 0; d--) {
-                dots += `<circle cx="${off[d][0]}" cy="${off[d][1]}" r="4.6" fill="${c}" opacity="${d ? .72 : 1}" stroke="var(--card)" stroke-width="1"/>`;
+                dots += `<circle cx="${off[d][0]}" cy="${off[d][1]}" r="4.6" ` +
+                    `fill="${c}" opacity="${d === 0 ? 1 : .72}" ` +
+                    `stroke="var(--card)" stroke-width="1"/>`;
             }
 
-            g += `<g class="pin" data-cl="${grp.join(',')}">${dots}<circle r="11" fill="transparent"/></g>`;
+            g += `<g class="geopin" data-cl="${grp.map(r => r.ip).join('|')}">` +
+                `${dots}<circle r="11" fill="transparent"/></g>`;
             return;
         }
 
-        const i = grp[0], p = P[i], c = dmxCol(p),
-            r = Math.min(5.5, 2.4 + Math.sqrt(dmxCnt(p)) * .42);
+        const r = grp[0];
+        const rad = Math.min(6, 2.6 + Math.sqrt(r.n) * .5);
+        const c = gmCol(r);
+        const isSel = r.ip === S.mapSel;
 
-        g += `<g class="pin${i === S0 ? ' on' : ''}" data-i="${i}">` +
-            (p.nw
-                ? `<circle class="son nw" r="${r}" stroke="${c}"/><circle class="son nw d" r="${r}" stroke="${c}"/>`
-                : `<circle class="son od" r="${r}" stroke="${c}"/>`) +
-            `<circle r="${r}" fill="${c}" stroke="var(--card)" stroke-width="1"/>` +
-            `<circle class="sl" r="${r + 3}" fill="none" stroke="var(--tx)" stroke-width="1"/>` +
-            (p.nw
-                ? `<g pointer-events="none"><rect x="${r + 2}" y="${-r - 11}" width="22" height="10" rx="5" fill="var(--m-new)"/><text x="${r + 13}" y="${-r - 3.5}" text-anchor="middle" font-size="7" font-weight="700" fill="#fff">NEW</text></g>`
+        g += `<g class="geopin${isSel ? ' on' : ''}" data-ip="${esc(r.ip)}">` +
+            (r.isNew
+                ? `<circle class="geoson" r="${rad}" stroke="${c}"/>` +
+                  `<circle class="geoson d" r="${rad}" stroke="${c}"/>`
                 : '') +
-            `<circle r="${r + 6}" fill="transparent"/></g>`;
+            `<circle r="${rad}" fill="${c}" stroke="var(--card)" stroke-width="1"/>` +
+            `<circle class="sl" r="${rad + 3}" fill="none" stroke="var(--tx)" stroke-width="1"/>` +
+            (r.isNew
+                ? `<g pointer-events="none">` +
+                  `<rect x="${rad + 2}" y="${-rad - 11}" width="22" height="10" rx="5" fill="var(--pri)"/>` +
+                  `<text x="${rad + 13}" y="${-rad - 3.5}" text-anchor="middle" font-size="7" ` +
+                  `font-weight="700" fill="#fff">NEW</text></g>`
+                : '') +
+            `<circle r="${rad + 6}" fill="transparent"/></g>`;
     });
 
-    $('#m-gp').innerHTML = g;
-    dmxHeat();
-    dmxArc();
-    dmxPlace();
+    const el = $('#geopins');
+
+    if (el) {
+        el.innerHTML = g;
+    }
+
+    gmHeat();
+    gmPlace();
+    gmDetail();
 }
 
-function dmxArc() {
-    const p = DMX.P.find(p => p.ip === DMX.sel), el = $('#m-ga');
+function gmDetail() {
+    const d = $('#geodet');
 
-    if (!p) {
-        el.innerHTML = '';
+    if (!d) {
         return;
     }
 
-    const q = dmxProj(DMX_SERVER.lat, DMX_SERVER.lon);
+    const r = gmRows().find(x => x.ip === S.mapSel);
 
-    el.innerHTML = `<path d="M${p.x},${p.y}Q${(p.x + q[0]) / 2},${Math.min(p.y, q[1]) - 70} ${q[0]},${q[1]}" fill="none" stroke="var(--tx)" stroke-opacity=".5" stroke-width="1.3" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>`;
-}
-
-function dmxSelect(ip, zoom) {
-    DMX.sel = ip;
-
-    document.querySelectorAll('#m-gp .pin').forEach(g =>
-        g.classList.toggle('on', DMX.P[g.dataset.i] && DMX.P[g.dataset.i].ip === ip)
-    );
-
-    dmxArc();
-    dmxDetail();
-
-    const p = DMX.P.find(p => p.ip === ip);
-
-    if (zoom && p) dmxFocus(p.x, p.y, DMX.k0 * 8);
-}
-
-
-/* ---------- side panels ---------- */
-
-function dmxDetail() {
-    const p = DMX.P.find(p => p.ip === DMX.sel), d = $('#m-det');
-
-    if (!p) {
-        d.innerHTML = '<span class="m-mut">No IPs for this filter.</span>';
+    if (!r) {
+        d.innerHTML = '<span class="mu">No source IPs in this range yet.</span>';
         return;
     }
 
-    const tk = S.d
-        .filter(t => t.kind === 'incident' && t.ip === p.ip)
-        .sort((a, b) => +new Date(b.ts) - +new Date(a.ts))
-        .slice(0, 2);
+    const loc = (r.geo && !r.geo.fail)
+        ? `${esc(r.geo.city || 'Unknown city')}, ${esc(r.geo.country || 'Unknown country')}`
+        : 'Locating&hellip;';
 
     d.innerHTML = `
-        <div class="m-lb">Selected IP</div>
-        <div class="m-ip">${esc(p.ip)} ${p.nw ? '<span class="m-pill n">NEW</span>' : ''}</div>
-        <div class="m-mut">${esc([p.city, p.cc].filter(Boolean).join(', '))}</div>
-        ${p.asn ? `<div style="margin:5px 0"><span class="m-asn">${esc(p.asn)}</span></div>` : ''}
-        <div class="m-mut" style="margin:4px 0">
-            <b style="color:var(--m-crit)">${p.c}</b> critical ·
-            <b style="color:var(--m-hitx)">${p.h}</b> high ·
-            last ${new Date(p.last).toLocaleString('en-US', { ...TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+        <div class="geolb">Selected source IP</div>
+        <div class="geoip">
+            ${esc(r.ip)}
+            ${r.isNew ? '<span class="pill" style="background:var(--pri2);color:var(--pri)">NEW</span>' : ''}
         </div>
-        ${tk.map(t => `
-            <button class="m-tk" data-open="${esc(t.id)}">
-                <span>${esc(t.id)} · ${esc(t.rule)}</span>
-                <span class="m-pill ${t.sev === 'High' ? 'h' : ''}">${esc(t.sev)}</span>
-            </button>`).join('')}
+        <div class="mu" style="margin:2px 0 8px">${loc}</div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+            ${r.geo && r.geo.asn ? `<span class="asn">${esc(r.geo.asn)}</span>` : ''}
+            <span class="risk" style="background:${riskBg(r.risk)};color:${riskCol(r.risk)}">
+                Risk ${r.risk}
+            </span>
+        </div>
+
+        <div class="mu" style="margin-bottom:8px">
+            <b style="color:var(--crit)">${r.crit}</b> critical &middot;
+            <b style="color:var(--high)">${r.high}</b> high &middot;
+            ${r.n} alert(s) total
+        </div>
+
+        <div class="mu" style="margin-bottom:4px">Top rule: ${esc(r.topRule)}</div>
+
+        <button class="geoviewbtn" data-geoview="${esc(r.ip)}">
+            View all tickets for this IP &rarr;
+        </button>
     `;
 }
 
-function dmxNew() {
-    const n = DMX.P.map((p, i) => i).filter(i => DMX.P[i].nw);
+function gmList() {
+    const el = $('#geonl');
 
-    $('#m-nl').innerHTML =
-        '<div class="m-lb">New source IPs (first seen in 24 h)</div>' +
-        (n.length
-            ? n.map(i => `<button class="m-ni" data-ip="${esc(DMX.P[i].ip)}">${esc(DMX.P[i].ip)} · ${esc(DMX.P[i].city || DMX.P[i].cc)}</button>`).join('')
-            : '<span class="m-mut">None in the last 24 hours.</span>');
-}
-
-
-/* ---------- charts ---------- */
-
-function dmxBars(el, rows, col) {
-    const m = Math.max(1, ...rows.map(r => r[1]));
-
-    el.innerHTML = rows.length
-        ? rows.map(r => `<div class="m-row"><span class="n" title="${esc(r[0])}">${esc(r[0])}</span><span class="b"><i style="width:${Math.round(r[1] / m * 100)}%;${col ? 'background:' + col : ''}"></i></span><span class="v">${r[1]}</span></div>`).join('')
-        : '<span class="m-mut">No alerts in this range.</span>';
-}
-
-function dmxDonut(it, ct, cap) {
-    const C = 2 * Math.PI * 30, T = it.reduce((a, x) => a + x.v, 0) || 1;
-    let off = 0, o = '';
-
-    it.forEach(x => {
-        const l = x.v / T * C;
-
-        o += `<circle cx="40" cy="40" r="30" fill="none" stroke="${x.c}" stroke-width="11" stroke-dasharray="${l} ${C - l}" stroke-dashoffset="${-off}" transform="rotate(-90 40 40)"/>`;
-        off += l;
-    });
-
-    return `<div class="m-dn"><svg viewBox="0 0 80 80">${o}<text x="40" y="45" text-anchor="middle" font-size="15" font-weight="600" fill="var(--tx)">${ct}</text></svg><div class="cap">${cap}</div>${it.filter(x => x.l).map(x => `<div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${x.c};margin-right:4px"></i>${x.l} <b>${x.v}</b></div>`).join('')}</div>`;
-}
-
-function dmxAx(W, H, L, B, top) {
-    let o = '';
-
-    for (let i = 0; i <= 3; i++) {
-        const y = 6 + (H - B - 6) * (1 - i / 3);
-
-        o += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--bd)"/><text x="0" y="${y + 3}" font-size="10" fill="var(--mut)">${Math.round(top * i / 3)}</text>`;
-    }
-
-    return o;
-}
-
-function dmxCharts(D) {
-    D = D || dmxData();
-
-    const dims = id => [$(id).parentElement.clientWidth, $(id).parentElement.clientHeight],
-        n = D.keys.length, L = 22, B = 16,
-        per = D.keys.map(k => {
-            const t = D.cur.filter(x => dayKey(x.ts) === k),
-                ips = new Set(t.map(x => x.ip).filter(Boolean));
-
-            return {
-                k,
-                c: t.filter(x => x.sev === 'Critical').length,
-                h: t.filter(x => x.sev !== 'Critical').length,
-                u: ips.size,
-                nw: [...ips].filter(ip => dayKey(D.first[ip]) === k).length
-            };
-        });
-
-    let [W, H] = dims('#m-ch');
-
-    if (W < 40) return;
-
-    const pw = (W - L) / n,
-        top = Math.ceil(Math.max(...per.map(x => x.c + x.h), 1) / 3) * 3,
-        sc = v => v / top * (H - B - 6),
-        bw = Math.min(pw * .66, 22),
-        st = Math.ceil(n / 6),
-        lab = k => n > 14 ? k.slice(8) : k.slice(5);
-    let o = dmxAx(W, H, L, B, top);
-
-    per.forEach((x, i) => {
-        const cx = L + pw * i + (pw - bw) / 2, hh = sc(x.h), hc = sc(x.c), y0 = H - B;
-
-        if (x.h) o += `<rect x="${cx}" y="${y0 - hh}" width="${bw}" height="${hh}" rx="2" fill="var(--m-high)"><title>${x.k}: ${x.h} high</title></rect>`;
-        if (x.c) o += `<rect x="${cx}" y="${y0 - hh - hc - (x.h ? 1.5 : 0)}" width="${bw}" height="${hc}" rx="2" fill="var(--m-crit)"><title>${x.k}: ${x.c} critical</title></rect>`;
-        if (i % st === 0) o += `<text x="${cx + bw / 2}" y="${H - 3}" font-size="10" text-anchor="middle" fill="var(--mut)">${lab(x.k)}</text>`;
-    });
-
-    $('#m-ch').setAttribute('viewBox', `0 0 ${W} ${H}`);
-    $('#m-ch').innerHTML = o;
-
-    [W, H] = dims('#m-ln');
-
-    const pw2 = (W - L - 6) / Math.max(1, n - 1),
-        t3 = Math.ceil(Math.max(...per.map(x => x.u), 1) / 3) * 3,
-        y = v => 6 + (H - B - 6) * (1 - v / t3),
-        line = (key, c) =>
-            `<polyline fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" points="${per.map((x, i) => (L + pw2 * i) + ',' + y(x[key])).join(' ')}"/>` +
-            per.map((x, i) => `<circle cx="${L + pw2 * i}" cy="${y(x[key])}" r="2.4" fill="${c}"/>`).join('');
-
-    $('#m-ln').setAttribute('viewBox', `0 0 ${W} ${H}`);
-    $('#m-ln').innerHTML =
-        dmxAx(W, H, L, B, t3) + line('u', 'var(--pri)') + line('nw', 'var(--m-new)') +
-        per.map((x, i) => i % Math.ceil(n / 5) === 0 ? `<text x="${L + pw2 * i}" y="${H - 3}" font-size="10" text-anchor="middle" fill="var(--mut)">${lab(x.k)}</text>` : '').join('');
-}
-
-
-/* ---------- paint everything ---------- */
-
-function dmxPaint() {
-    if (!$('#m-mw')) return;
-
-    const D = dmxData(), P = DMX.P = D.P, cur = D.cur, T = cur.length,
-        C = cur.filter(t => t.sev === 'Critical').length,
-        delta = (id, a, b) => {
-            const el = $(id), d = b ? Math.round((a - b) / b * 100) : null;
-
-            el.className = 'dl' + (d > 0 ? ' up' : d < 0 ? ' dn' : '');
-            el.textContent = d === null ? '' : d === 0 ? 'flat' : (d > 0 ? '▲ ' : '▼ ') + Math.abs(d) + '%';
-        };
-
-    dmxGeoLoad(D.ips);
-
-    // KPIs
-    const tt = cur.map(t => t.tta).filter(x => x != null),
-        newN = P.filter(p => p.nw).length;
-
-    $('#m-k1').textContent = T;
-    $('#m-k2').textContent = C;
-    $('#m-k3').textContent = S.d.filter(t => t.overdue).length;
-    $('#m-k4').textContent = tt.length ? dur(Math.round(tt.reduce((a, b) => a + b, 0) / tt.length)) : '-';
-    $('#m-k5').textContent = newN;
-    delta('#m-k1d', T, D.prev.length);
-    delta('#m-k2d', C, D.prev.filter(t => t.sev === 'Critical').length);
-    $('#m-k5d').textContent = '';
-
-    // Donuts: status, SLA, severity
-    const open = cur.filter(isOpen).length,
-        due = cur.filter(t => t.tta != null || t.overdue),
-        ok = due.filter(t => t.tta != null && t.tta <= (S.SLA[t.sev] || 60) * 60).length,
-        sla = due.length ? Math.round(ok / due.length * 100) : 100;
-
-    $('#m-d3').innerHTML =
-        dmxDonut([{ v: open, c: 'var(--pri)', l: 'Open' }, { v: T - open, c: 'var(--live)', l: 'Closed' }], T, 'Status') +
-        dmxDonut([{ v: sla, c: 'var(--live)', l: 'In SLA' }, { v: 100 - sla, c: 'var(--bd)', l: 'Late' }], sla + '%', 'SLA') +
-        dmxDonut([{ v: C, c: 'var(--m-crit)', l: 'Critical' }, { v: T - C, c: 'var(--m-high)', l: 'High' }], T, 'Severity');
-
-    // Top lists
-    const top = (f, k) => {
-        const m = {};
-
-        cur.forEach(t => {
-            const v = f(t);
-
-            if (v) m[v] = (m[v] || 0) + 1;
-        });
-
-        return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, k);
-    };
-
-    const cc = {};
-
-    P.forEach(p => {
-        if (p.cc) cc[p.cc] = (cc[p.cc] || 0) + dmxCnt(p);
-    });
-
-    dmxBars($('#m-cl'), Object.entries(cc).filter(e => e[1]).sort((a, b) => b[1] - a[1]).slice(0, 2), 'var(--m-crit)');
-    dmxBars($('#m-rl'), top(t => t.rule ? t.rule + ' - ' + t.desc : '', 2));
-    dmxBars($('#m-ag'), top(t => t.agent, 2), 'var(--m-a2)');
-
-    // Hour strip (UTC+8)
-    const hr = Array(24).fill(0);
-
-    cur.forEach(t => {
-        const h = parseInt(new Date(t.ts).toLocaleString('en-US', { ...TZ, hour: 'numeric', hour12: false }), 10) % 24;
-
-        if (!isNaN(h)) hr[h]++;
-    });
-
-    const m = Math.max(1, ...hr);
-
-    $('#m-hm').innerHTML = hr.map((h, i) =>
-        `<div title="${String(i).padStart(2, '0')}:00 · ${h} alerts" style="opacity:${(.1 + h / m * .9).toFixed(2)}"></div>`
-    ).join('');
-
-    const v = dmxVis();
-
-    $('#m-sub').textContent =
-        v.length + ' IPs · ' + new Set(v.map(i => P[i].cc)).size + ' countries' +
-        (D.unloc ? ' · ' + D.unloc + ' not located' : '');
-
-    dmxCharts(D);
-    dmxPins();
-    dmxDetail();
-    dmxNew();
-}
-
-
-/* ---------- mount (runs after render() writes the markup) ---------- */
-
-function dmxMount() {
-    const mw = $('#m-mw');
-
-    if (!mw) return;
-
-    if (typeof WORLD === 'undefined') {
-        mw.innerHTML = '<div class="m-mut" style="padding:20px">Map outlines missing. Run make_world.mjs to create world.js.</div>';
+    if (!el) {
         return;
     }
 
-    // Build the heavy map SVG once, then re-attach it on every render.
-    if (!DMX.svg) {
-        const t = document.createElement('template');
+    const rows = gmRows().filter(r => r.isNew);
 
-        t.innerHTML = `<svg id="m-ms"><g id="m-world"><path class="land" d="${WORLD.land}"/><path class="bdr" d="${WORLD.bord}"/><g id="m-heat"></g><g id="m-ga"></g><g id="m-gp"></g></g></svg>`;
-        DMX.svg = t.content.firstChild;
+    el.innerHTML = '<div class="geolb">New source IPs (first seen in 24 h)</div>' +
+        (rows.length
+            ? rows.map(r =>
+                `<button class="geoni" data-ip="${esc(r.ip)}">` +
+                `${esc(r.ip)}${r.geo && r.geo.city ? ' &middot; ' + esc(r.geo.city) : ''}` +
+                `</button>`
+            ).join('')
+            : '<span class="mu">None in the last 24 hours.</span>');
+}
+
+function gmSelect(ip) {
+    S.mapSel = ip;
+
+    document.querySelectorAll('#geopins .geopin').forEach(g =>
+        g.classList.toggle('on', g.dataset.ip === ip)
+    );
+
+    gmDetail();
+}
+
+function gmFocusIp(ip) {
+    const r = gmRows().find(x => x.ip === ip);
+
+    if (r && r.geo && !r.geo.fail) {
+        const [x, y] = geoProject(r.geo.lon, r.geo.lat);
+        gmFocus(x, y, Math.max(gmV.k, gmK0 * 8));
+    }
+}
+
+// Wires up pan/zoom/clustering and click handling for the
+// map. Called once after every render() while on the
+// Dashboard tab, since the SVG is rebuilt from scratch
+// each time (the app re-renders the whole view on data
+// refresh); gmV/gmK0 live outside render() so pan and zoom
+// survive those refreshes.
+function initMap() {
+    const mw = $('#geomw');
+
+    if (!mw) {
+        return;
     }
 
-    mw.prepend(DMX.svg);
+    const rows = gmRows();
 
-    const V = DMX.V, tip = $('#m-tip'), pts = new Map();
-    let dg = null, pinchD = 0;
+    queueGeoLookups(rows.map(r => r.ip).filter(ip => !S.geo[ip]));
+
+    const done = gmVisible();
+    const countries = new Set(done.map(r => r.geo.country).filter(Boolean)).size;
+
+    $('#geomsub').textContent =
+        done.length + ' of ' + rows.length + ' source IP(s) geolocated' +
+        (countries ? ' · ' + countries + ' countries' : '');
+
+    gmFit();
+    gmPins();
+    gmList();
+
+    if (gmRO) {
+        gmRO.disconnect();
+    }
+
+    gmRO = new ResizeObserver(() => gmFit());
+    gmRO.observe(mw);
+
+    mw.onwheel = e => {
+        e.preventDefault();
+
+        const r = mw.getBoundingClientRect();
+        gmZoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * .0016));
+    };
+
+    const pts = new Map();
+    let pinchD = 0;
+    let dg = null;
 
     const mid = () => {
         const a = [...pts.values()];
@@ -643,88 +1397,6 @@ function dmxMount() {
         return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
     };
 
-    // Pins: click to select / zoom into a group.
-    $('#m-gp').onclick = e => {
-        const b = e.target.closest('[data-i],[data-cl]');
-
-        if (!b) return;
-
-        if (b.dataset.cl) {
-            const ix = b.dataset.cl.split(',').map(Number), P = DMX.P;
-
-            dmxFocus(
-                ix.reduce((a, i) => a + P[i].x, 0) / ix.length,
-                ix.reduce((a, i) => a + P[i].y, 0) / ix.length,
-                V.k * 4
-            );
-            return;
-        }
-
-        dmxSelect(DMX.P[+b.dataset.i].ip, false);
-    };
-
-    $('#m-gp').onmouseover = e => {
-        const g = e.target.closest('.pin');
-
-        if (!g || g.dataset.cl) return;
-
-        const p = DMX.P[+g.dataset.i];
-
-        tip.textContent = (p.nw ? 'NEW · ' : '') + p.ip + ' · ' + (p.city || p.cc) + ' · ' + dmxCnt(p) + ' alerts';
-        tip.style.left = (V.x + p.x * V.k) + 'px';
-        tip.style.top = (V.y + p.y * V.k) + 'px';
-        tip.style.opacity = 1;
-    };
-
-    $('#m-gp').onmouseout = () => tip.style.opacity = 0;
-
-    $('#m-nl').onclick = e => {
-        const b = e.target.closest('[data-ip]');
-
-        if (b) dmxSelect(b.dataset.ip, true);
-    };
-
-    // Filters, find box, zoom buttons.
-    $('#m-chips').onclick = e => {
-        const b = e.target.closest('button');
-
-        if (!b) return;
-
-        DMX.F = b.dataset.f;
-        [...$('#m-chips').children].forEach(x => x.classList.toggle('on', x === b));
-        dmxPaint();
-    };
-
-    $('#m-find').oninput = e => {
-        const q = e.target.value.trim().toLowerCase();
-
-        if (!q) return;
-
-        const i = dmxVis().find(i => {
-            const p = DMX.P[i];
-
-            return p.ip.includes(q) || (p.city || '').toLowerCase().includes(q) || (p.cc || '').toLowerCase().includes(q);
-        });
-
-        if (i != null) dmxSelect(DMX.P[i].ip, true);
-    };
-
-    $('#m-zi').onclick = () => dmxZoom(DMX.cw / 2, DMX.ch / 2, 1.6);
-    $('#m-zo').onclick = () => dmxZoom(DMX.cw / 2, DMX.ch / 2, 1 / 1.6);
-    $('#m-zr').onclick = () => {
-        V.k = DMX.k0;
-        dmxApply();
-    };
-
-    // Wheel, drag, pinch, double click.
-    mw.addEventListener('wheel', e => {
-        e.preventDefault();
-
-        const r = mw.getBoundingClientRect();
-
-        dmxZoom(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * .0016));
-    }, { passive: false });
-
     mw.onpointerdown = e => {
         mw.setPointerCapture(e.pointerId);
         pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -735,166 +1407,1429 @@ function dmxMount() {
             return;
         }
 
-        if (e.target.closest('.pin')) return;
+        if (e.target.closest('.geopin')) {
+            return;
+        }
 
-        dg = { x: e.clientX, y: e.clientY, vx: V.x, vy: V.y };
+        dg = { x: e.clientX, y: e.clientY, vx: gmV.x, vy: gmV.y };
         mw.classList.add('dr');
     };
 
     mw.onpointermove = e => {
-        if (!pts.has(e.pointerId)) return;
+        if (!pts.has(e.pointerId)) {
+            return;
+        }
 
         pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
         if (pts.size >= 2) {
-            const r = mw.getBoundingClientRect(), [mx, my] = mid(), nd = dist();
+            const r = mw.getBoundingClientRect();
+            const [mx, my] = mid();
+            const nd = dist();
 
-            if (pinchD > 0) dmxZoom(mx - r.left, my - r.top, nd / pinchD);
+            if (pinchD > 0) {
+                gmZoomAt(mx - r.left, my - r.top, nd / pinchD);
+            }
 
             pinchD = nd;
             return;
         }
 
-        if (!dg) return;
+        if (!dg) {
+            return;
+        }
 
-        V.x = dg.vx + e.clientX - dg.x;
-        V.y = dg.vy + e.clientY - dg.y;
-        dmxApply();
+        gmV.x = dg.vx + e.clientX - dg.x;
+        gmV.y = dg.vy + e.clientY - dg.y;
+        gmApply();
     };
 
-    const end = e => {
+    const endPt = e => {
         pts.delete(e.pointerId);
 
-        if (pts.size < 2) pinchD = 0;
+        if (pts.size < 2) {
+            pinchD = 0;
+        }
 
-        if (!pts.size) {
+        if (pts.size === 0) {
             dg = null;
             mw.classList.remove('dr');
         }
     };
 
-    mw.onpointerup = end;
-    mw.onpointercancel = end;
+    mw.onpointerup = endPt;
+    mw.onpointercancel = endPt;
 
     mw.ondblclick = e => {
-        if (e.target.closest('.pin')) return;
+        if (e.target.closest('.geopin')) {
+            return;
+        }
 
         const r = mw.getBoundingClientRect();
-
-        dmxZoom(e.clientX - r.left, e.clientY - r.top, 2);
+        gmZoomAt(e.clientX - r.left, e.clientY - r.top, 2);
     };
 
-    // Re-fit on resize.
-    if (DMX.ro) DMX.ro.disconnect();
+    const tip = $('#geotip');
+    const gp = $('#geopins');
 
-    DMX.ro = new ResizeObserver(() => {
-        if (!$('#m-mw')) return;
+    gp.onclick = e => {
+        const b = e.target.closest('[data-ip],[data-cl]');
 
-        dmxFit();
-        dmxCharts();
-    });
+        if (!b) {
+            return;
+        }
 
-    DMX.ro.observe($('#view'));
+        if (b.dataset.cl) {
+            const pts2 = b.dataset.cl.split('|')
+                .map(ip => rows.find(r => r.ip === ip))
+                .filter(r => r && r.geo)
+                .map(r => geoProject(r.geo.lon, r.geo.lat));
 
-    dmxFit();
-    dmxPaint();
+            if (!pts2.length) {
+                return;
+            }
+
+            const cx = pts2.reduce((a, p) => a + p[0], 0) / pts2.length;
+            const cy = pts2.reduce((a, p) => a + p[1], 0) / pts2.length;
+
+            gmFocus(cx, cy, Math.min(gmK0 * 40, gmV.k * 4));
+            return;
+        }
+
+        gmSelect(b.dataset.ip);
+        gmFocusIp(b.dataset.ip);
+    };
+
+    gp.onmouseover = e => {
+        const g = e.target.closest('.geopin');
+
+        if (!g || g.dataset.cl) {
+            return;
+        }
+
+        const r = rows.find(r => r.ip === g.dataset.ip);
+
+        if (!r || !r.geo) {
+            return;
+        }
+
+        const [x, y] = geoProject(r.geo.lon, r.geo.lat);
+
+        tip.textContent = (r.isNew ? 'NEW - ' : '') + r.ip +
+            (r.geo.city ? ' - ' + r.geo.city : '') + ' - ' + r.n + ' alert(s)';
+        tip.style.left = (gmV.x + x * gmV.k) + 'px';
+        tip.style.top = (gmV.y + y * gmV.k) + 'px';
+        tip.style.opacity = 1;
+    };
+
+    gp.onmouseout = () => {
+        tip.style.opacity = 0;
+    };
+
+    $('#geozi').onclick = () => gmZoomAt(gmCW / 2, gmCH / 2, 1.6);
+    $('#geozo').onclick = () => gmZoomAt(gmCW / 2, gmCH / 2, 1 / 1.6);
+    $('#geozr').onclick = () => {
+        gmV.k = gmK0;
+        gmApply();
+    };
+
+    $('#geofind').oninput = e => {
+        const q = e.target.value.trim().toLowerCase();
+
+        if (!q) {
+            return;
+        }
+
+        const r = gmVisible().find(r =>
+            r.ip.includes(q) ||
+            (r.geo.city || '').toLowerCase().includes(q) ||
+            (r.geo.country || '').toLowerCase().includes(q)
+        );
+
+        if (!r) {
+            return;
+        }
+
+        gmSelect(r.ip);
+        gmFocusIp(r.ip);
+    };
+
+    $('#geodet').onclick = e => {
+        const b = e.target.closest('[data-geoview]');
+
+        if (!b) {
+            return;
+        }
+
+        S.tab = 'tickets';
+        S.q = b.dataset.geoview;
+        S.pg = 1;
+
+        closeDrawer();
+        render();
+    };
+
+    $('#geonl').onclick = e => {
+        const b = e.target.closest('.geoni');
+
+        if (!b) {
+            return;
+        }
+
+        gmSelect(b.dataset.ip);
+        gmFocusIp(b.dataset.ip);
+    };
 }
 
 
-/* ---------- markup returned to render() ---------- */
+/* =========================================================
+   DASHBOARD VIEW
+   ========================================================= */
 
 function dash() {
-    setTimeout(dmxMount, 0);
+    const n = S.days;
+    const keys = [];
 
-    const kpi = (ic, lb, id, st) => `
-        <div class="m-kpi">
-            <i class="ic"><svg viewBox="0 0 24 24">${ic}</svg></i>
-            <div class="tx">
-                <small>${lb}</small>
-                <div class="num"><b id="m-k${id}"${st || ''}></b><span class="dl" id="m-k${id}d"></span></div>
+    for (let i = n - 1; i >= 0; i--) {
+        keys.push(dayKey(Date.now() - i * 864e5));
+    }
+
+    const inc = S.d.filter(t =>
+        t.kind === 'incident' &&
+        keys.includes(dayKey(t.ts))
+    );
+
+    const SV = ['Critical', 'High'];
+
+    const per = keys.map(k => {
+        const o = { k, n: 0 };
+
+        SV.forEach(s => o[s] = 0);
+
+        inc.forEach(t => {
+            if (dayKey(t.ts) === k) {
+                o[t.sev]++;
+                o.n++;
+            }
+        });
+
+        return o;
+    });
+
+    const mx = Math.max(1, ...per.map(o => o.n));
+
+    const cols = per.map(o =>
+        `<div class="dcol" title="${o.k}: ${o.n} alert(s)">
+            <div class="dstack">
+                ${SV.slice().reverse().map(s =>
+                    o[s]
+                        ? `<i class="${s}s" style="height:${o[s] / mx * 100}%"></i>`
+                        : ''
+                ).join('')}
             </div>
-        </div>`;
+
+            <span class="dl">
+                ${n > 14 ? o.k.slice(8) : o.k.slice(5)}
+            </span>
+        </div>`
+    ).join('');
+
+    const top = (f, k) => {
+        const m = {};
+
+        inc.forEach(t => {
+            const v = f(t);
+
+            if (v) {
+                m[v] = (m[v] || 0) + 1;
+            }
+        });
+
+        return Object.entries(m)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, k || 5);
+    };
+
+    const hb = arr => {
+        const m = Math.max(1, ...arr.map(a => a[1]));
+
+        return arr.length
+            ? arr.map(([l, c, cls]) =>
+                `<div class="hb">
+                    <span class="hl" title="${esc(l)}">${esc(l)}</span>
+                    <div class="ht">
+                        <i class="${cls || ''}" style="width:${c / m * 100}%"></i>
+                    </div>
+                    <b>${c}</b>
+                </div>`
+            ).join('')
+            : '<div class="empty">No alerts in this range.</div>';
+    };
+
+    const tt = inc.map(t => t.tta).filter(x => x != null);
+
+    const avg = tt.length
+        ? dur(Math.round(tt.reduce((a, b) => a + b, 0) / tt.length))
+        : '-';
+
+    const sevRows = SV.map(s => [
+        s,
+        inc.filter(t => t.sev === s).length,
+        s + 's'
+    ]);
+
+    // ---- Previous-period comparison and new-IP counts,
+    // used by the enriched KPI strip below. Computed from
+    // real ticket data, same window length as the current
+    // selection, shifted back by n days. ----
+    const prevKeys = [];
+
+    for (let i = 2 * n - 1; i >= n; i--) {
+        prevKeys.push(dayKey(Date.now() - i * 864e5));
+    }
+
+    const prevInc = S.d.filter(t =>
+        t.kind === 'incident' &&
+        prevKeys.includes(dayKey(t.ts))
+    );
+
+    const prevCrit = prevInc.filter(t => t.sev === 'Critical').length;
+
+    const firstSeen = {};
+
+    S.d.forEach(t => {
+        if (!t.ip) {
+            return;
+        }
+
+        if (!(t.ip in firstSeen) || t.ts < firstSeen[t.ip]) {
+            firstSeen[t.ip] = t.ts;
+        }
+    });
+
+    const now = Date.now();
+
+    const newIPs = new Set(
+        inc.map(t => t.ip)
+            .filter(ip => ip && (now - (firstSeen[ip] ?? 0)) < 864e5)
+    ).size;
+
+    const prevNewIPs = new Set(
+        S.d.filter(t =>
+            t.ip &&
+            (firstSeen[t.ip] ?? 0) >= now - 2 * 864e5 &&
+            (firstSeen[t.ip] ?? 0) < now - 864e5
+        ).map(t => t.ip)
+    ).size;
 
     return `
-        <div class="dmx">
+        <h2>Dashboard</h2>
+        <p class="d">Alerts from individual incident tickets. Days use UTC+8.</p>
 
-            <div class="m-top">
-                <h2>Dashboard</h2>
+        <div class="tabs">
+            ${[7, 14, 30].map(d =>
+                `<button data-days="${d}" class="${S.days === d ? 'on' : ''}">
+                    Last ${d} days
+                </button>`
+            ).join('')}
+        </div>
 
-                <div class="tabs">
-                    ${[7, 14, 30].map(d =>
-                        `<button data-days="${d}" class="${S.days === d ? 'on' : ''}">Last ${d} days</button>`
-                    ).join('')}
+        <div class="geocard">
+            <div class="geotop">
+                <h3>Attack origins</h3>
+                <span class="mu geomsub" id="geomsub"></span>
+
+                <div class="geolegend">
+                    <span><i style="background:var(--crit)"></i>Critical</span>
+                    <span><i style="background:var(--high)"></i>High</span>
+                    <span><i style="background:var(--pri)"></i>New (24h)</span>
                 </div>
 
-                <span class="m-mut">Alerts from incident tickets. Days use UTC+8.</span>
+                <input id="geofind" placeholder="Find IP, city or country">
+
+                <div class="geozoom">
+                    <button id="geozi" title="Zoom in">+</button>
+                    <button id="geozo" title="Zoom out">&minus;</button>
+                    <button id="geozr" title="Reset view">&#8634;</button>
+                </div>
             </div>
 
-            <div class="m-card m-mc">
-                <div class="m-mh">
-                    <h3>Attack origins <span id="m-sub"></span></h3>
+            <div class="geomap" id="geomw">
+                <svg id="geoms">
+                    <g id="geoworld">
+                        <use href="#worldland" class="geoland"/>
+                        <g id="geoheat"></g>
+                        <g id="geopins"></g>
+                    </g>
+                </svg>
+                <div class="geotip" id="geotip"></div>
+            </div>
 
-                    <div class="m-chips" id="m-chips">
-                        ${[['all', 'All'], ['c', 'Critical'], ['h', 'High']].map(f =>
-                            `<button data-f="${f[0]}" class="${DMX.F === f[0] ? 'on' : ''}">${f[1]}</button>`
-                        ).join('')}
+            <div class="geoinfo">
+                <div class="geopanel" id="geodet"></div>
+                <div class="geopanel" id="geonl"></div>
+            </div>
+        </div>
+
+        <div class="kpis">
+            <div class="kpi">
+                <i class="ic"><svg viewBox="0 0 24 24"><path d="M4 19h16M7 19V9M12 19V5M17 19v-7"/></svg></i>
+                <div>
+                    <small>Alerts in range</small>
+                    <div class="num"><b>${inc.length}</b>${kpiDelta(inc.length, prevInc.length)}</div>
+                </div>
+            </div>
+
+            <div class="kpi">
+                <i class="ic"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></i>
+                <div>
+                    <small>Critical</small>
+                    <div class="num">
+                        <b style="color:var(--crit)">${sevRows[0][1]}</b>
+                        ${kpiDelta(sevRows[0][1], prevCrit)}
                     </div>
+                </div>
+            </div>
 
-                    <div class="m-find"><input id="m-find" placeholder="Find IP, city or country" autocomplete="off"></div>
+            <div class="kpi">
+                <i class="ic"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 3"/><circle cx="12" cy="12" r="9"/></svg></i>
+                <div>
+                    <small>Overdue now</small>
+                    <div class="num"><b>${S.d.filter(t => t.overdue).length}</b></div>
+                </div>
+            </div>
 
-                    <div class="m-lg">
-                        <span><i style="background:var(--m-crit)"></i>Critical</span>
-                        <span><i style="background:var(--m-high)"></i>High only</span>
-                        <span><i style="border:2px solid var(--m-new)"></i>New: fast sonar</span>
+            <div class="kpi">
+                <i class="ic"><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg></i>
+                <div>
+                    <small>Avg time to acknowledge</small>
+                    <div class="num"><b>${avg}</b></div>
+                </div>
+            </div>
+
+            <div class="kpi">
+                <i class="ic"><svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg></i>
+                <div>
+                    <small>New source IPs (24 h)</small>
+                    <div class="num">
+                        <b style="color:var(--pri)">${newIPs}</b>
+                        ${kpiDelta(newIPs, prevNewIPs)}
                     </div>
-
-                    <div class="m-zb">
-                        <button id="m-zi" aria-label="Zoom in">+</button>
-                        <button id="m-zo" aria-label="Zoom out">−</button>
-                        <button id="m-zr">Reset</button>
-                    </div>
-                </div>
-
-                <div class="m-mw" id="m-mw"><div class="m-tip" id="m-tip"></div></div>
-
-                <div class="m-info">
-                    <div class="m-ov" id="m-det"></div>
-                    <div class="m-ov" id="m-nl"></div>
-                </div>
-
-                <div class="m-hs">
-                    <span>Alerts by hour</span><span>00</span>
-                    <div class="m-hm" id="m-hm"></div>
-                    <span>23</span><span>UTC+8 · scroll or pinch to zoom, drag to pan</span>
                 </div>
             </div>
+        </div>
 
-            <div class="m-kpis">
-                ${kpi('<path d="M4 19h16M7 19V9M12 19V5M17 19v-7"/>', 'Alerts in range', 1)}
-                ${kpi('<path d="M12 9v4M12 17h.01M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>', 'Critical', 2, ' style="color:var(--m-crit)"')}
-                ${kpi('<path d="M12 7v5l3 3"/><circle cx="12" cy="12" r="9"/>', 'Overdue now', 3)}
-                ${kpi('<path d="m5 13 4 4L19 7"/>', 'Avg time to acknowledge', 4)}
-                ${kpi('<path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/>', 'New source IPs (24 h)', 5, ' style="color:var(--m-new)"')}
+        <div class="grid2">
+            <div class="panel wide">
+                <h3>Alerts per day</h3>
+                <div class="dwrap">${cols}</div>
             </div>
 
-            <div class="m-br">
-                <div class="m-card"><h3>Overview <span>status, SLA and severity</span></h3><div class="m-dr3" id="m-d3"></div></div>
-
-                <div class="m-card"><h3>Alerts per day <span>by severity</span></h3>
-                    <div class="m-ll"><span><i style="background:var(--m-crit)"></i>Critical</span><span><i style="background:var(--m-high)"></i>High</span></div>
-                    <div class="m-cb"><svg id="m-ch"></svg></div></div>
-
-                <div class="m-card"><h3>Source IPs per day <span>total vs new</span></h3>
-                    <div class="m-ll"><span><i style="background:var(--pri)"></i>Unique</span><span><i style="background:var(--m-new)"></i>New</span></div>
-                    <div class="m-cb"><svg id="m-ln"></svg></div></div>
-
-                <div class="m-stk">
-                    <div class="m-card"><h3>Top countries <span>alerts</span></h3><div id="m-cl"></div></div>
-                    <div class="m-card"><h3>Top rules <span>alerts</span></h3><div id="m-rl"></div></div>
-                    <div class="m-card"><h3>Top targeted assets <span>alerts</span></h3><div id="m-ag"></div></div>
-                </div>
+            <div class="panel">
+                <h3>By severity</h3>
+                ${hb(sevRows)}
             </div>
 
+            <div class="panel">
+                <h3>Top rules</h3>
+                ${hb(top(t => t.rule ? t.rule + ' - ' + t.desc : ''))}
+            </div>
+
+            <div class="panel">
+                <h3>Top source IPs</h3>
+                ${hb(top(t => t.ip))}
+            </div>
+
+            <div class="panel">
+                <h3>Top agents</h3>
+                ${hb(top(t => t.agent))}
+            </div>
         </div>
     `;
 }
+
+
+/* =========================================================
+   REPORTS VIEW
+   ========================================================= */
+
+function reports() {
+    const tabs = [
+        ['batch', 'Batch reports'],
+        ['incident', 'Individual reports'],
+        ['custom', 'Custom reports']
+    ];
+
+    let list = S.d.filter(t =>
+        S.rt === 'batch'
+            ? t.kind === 'batch'
+            : S.rt === 'incident'
+                ? (
+                    t.kind === 'incident' &&
+                    ['Critical', 'High'].includes(t.sev)
+                )
+                : true
+    );
+
+    if (S.rt === 'custom') {
+        list = list.filter(t =>
+            (!S.from || dayKey(t.ts) >= S.from) &&
+            (!S.to || dayKey(t.ts) <= S.to) &&
+            (!S.sev || t.sev === S.sev)
+        );
+    }
+
+    const gq = S.rt === 'custom'
+        ? `kind=custom&from=${S.from}&to=${S.to}&sev=${S.sev}`
+        : `kind=${S.rt}`;
+
+    const filt = S.rt === 'custom'
+        ? `<div class="bar">
+            ${rangePicker('from', 'to')}
+
+            <select id="rs">
+                <option value="">Any severity</option>
+
+                ${['Critical', 'High'].map(s =>
+                    `<option${S.sev === s ? ' selected' : ''}>${s}</option>`
+                ).join('')}
+            </select>
+        </div>`
+        : '';
+
+    const rows = list.map(t =>
+        `<tr>
+            <td class="nw">${when(t.ts)}</td>
+            <td class="nw id">${esc(t.id)}</td>
+            <td class="nw">
+                ${t.kind === 'batch' ? 'Batch report' : 'Individual report'}
+            </td>
+            <td class="sm">${esc(t.desc) || '-'}</td>
+            <td>${sevPill(t)}</td>
+            <td>${stSel(t)}</td>
+            <td>${dl('id=' + encodeURIComponent(t.id))}</td>
+        </tr>`
+    ).join('');
+
+    return `
+        <div style="display:flex;justify-content:space-between;align-items:flex-end">
+            <div>
+                <h2>Reports</h2>
+                <p class="d">Generate and download security reports.</p>
+            </div>
+
+            <details class="dd">
+                <summary class="btn">Generate report &#9662;</summary>
+
+                <div class="menu">
+                    <a href="/api/report?fmt=pdf&${gq}">PDF</a>
+                    <a href="/api/report?fmt=xlsx&${gq}">XLSX</a>
+                </div>
+            </details>
+        </div>
+
+        <div class="tabs">
+            ${tabs.map(([k, l]) =>
+                `<button data-rt="${k}" class="${S.rt === k ? 'on' : ''}">
+                    ${l}
+                </button>`
+            ).join('')}
+        </div>
+
+        ${filt}
+
+        <div class="card">
+            <table>
+                <tr>
+                    <th>Date generated (UTC+8)</th>
+                    <th>Ticket</th>
+                    <th>Type</th>
+                    <th>Summary</th>
+                    <th>Severity</th>
+                    <th>Status</th>
+                    <th>Download</th>
+                </tr>
+
+                ${rows}
+            </table>
+
+            ${rows
+                ? ''
+                : '<div class="empty">No reports in this view yet.</div>'
+            }
+        </div>
+    `;
+}
+
+
+/* =========================================================
+   AUDIT LOG VIEW
+   ========================================================= */
+
+function audit() {
+    const M = S.audMeta || {
+        total: 0,
+        page: 1,
+        pages: 1,
+        size: S.aps,
+        bytes: 0
+    };
+
+    const rows = S.aud.map(a =>
+        `<tr>
+            <td class="nw">${when(a.ts)}</td>
+            <td class="nw">${esc(a.actor)}</td>
+            <td class="nw">${esc(a.ip)}</td>
+
+            <td class="nw">
+                <span class="tag" style="margin:0">
+                    ${esc(a.action)}
+                </span>
+            </td>
+
+            <td class="nw id">${esc(a.target)}</td>
+            <td>${esc(a.detail)}</td>
+        </tr>`
+    ).join('');
+
+    const sz = M.bytes >= 1048576
+        ? (M.bytes / 1048576).toFixed(1) + ' MB'
+        : Math.max(1, Math.round(M.bytes / 1024)) + ' KB';
+
+    const from = M.total
+        ? (M.page - 1) * M.size + 1
+        : 0;
+
+    const to = Math.min(M.page * M.size, M.total);
+
+    return `
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap">
+            <div>
+                <h2>Audit log</h2>
+                <p class="d">
+                    Every status change, note, assignment and deletion.
+                    The name is what the operator typed.
+                    The IP comes from nginx.
+                </p>
+            </div>
+
+            <button class="btn red"
+                data-acl="1"
+                style="margin-bottom:20px">
+                Clean up log
+            </button>
+        </div>
+
+        <div class="card">
+            <table>
+                <tr>
+                    <th>Time (UTC+8)</th>
+                    <th>Who</th>
+                    <th>IP</th>
+                    <th>Action</th>
+                    <th>Ticket</th>
+                    <th>Detail</th>
+                </tr>
+
+                ${rows}
+            </table>
+
+            ${rows
+                ? ''
+                : '<div class="empty">No audit entries yet.</div>'
+            }
+        </div>
+
+        <div class="pager">
+            <span class="mu">
+                Showing ${from}-${to} of ${M.total} entries
+                &middot; log size ${sz}
+            </span>
+
+            <span style="display:flex;gap:10px;align-items:center">
+                <button class="btn ghost"
+                    data-ap="-1"
+                    ${M.page <= 1 ? ' disabled' : ''}>
+                    Previous
+                </button>
+
+                <span class="mu">Page ${M.page} of ${M.pages}</span>
+
+                <button class="btn ghost"
+                    data-ap="1"
+                    ${M.page >= M.pages ? ' disabled' : ''}>
+                    Next
+                </button>
+
+                <select data-ak="aps">
+                    ${[10, 25, 50, 100].map(n =>
+                        `<option value="${n}"${n === S.aps ? ' selected' : ''}>
+                            ${n} per page
+                        </option>`
+                    ).join('')}
+                </select>
+            </span>
+        </div>
+    `;
+}
+
+
+/* =========================================================
+   LOAD AUDIT LOG DATA
+   ========================================================= */
+
+async function loadAudit(force) {
+    try {
+        const r = await fetch('/api/audit?page=' + S.ap + '&size=' + S.aps);
+        const txt = await r.text();
+
+        if (!force && txt === S.audRaw) {
+            return;
+        }
+
+        S.audRaw = txt;
+
+        const j = JSON.parse(txt);
+
+        S.aud = j.rows || [];
+        S.audMeta = j;
+        S.ap = j.page;
+
+        if (S.tab === 'audit') {
+            render();
+        }
+    } catch (e) {
+    }
+}
+
+
+/* =========================================================
+   MAIN RENDER FUNCTION
+   ========================================================= */
+
+function render() {
+    $('#view').innerHTML = {
+        tickets,
+        dash,
+        reports,
+        audit
+    }[S.tab]();
+
+    document.querySelectorAll('aside [data-tab]').forEach(b =>
+        b.classList.toggle('on', b.dataset.tab === S.tab)
+    );
+
+    if (S.tab === 'dash') {
+        initMap();
+    }
+}
+
+
+/* =========================================================
+   LOAD TICKET DATA
+   ========================================================= */
+
+async function load(force) {
+    try {
+        const r = await fetch('/api/tickets');
+        const txt = await r.text();
+
+        if (!force && txt === S.raw) {
+            return;
+        }
+
+        const busy =
+            (
+                document.activeElement &&
+                document.activeElement.matches('select,input,textarea')
+            ) ||
+            document.querySelector('.dd[open]') ||
+            $('#mask').classList.contains('on');
+
+        if (!force && busy) {
+            return;
+        }
+
+        S.raw = txt;
+
+        const j = JSON.parse(txt);
+
+        S.d = j.tickets;
+        S.ST = j.statuses;
+        S.CL = j.closed;
+        S.SLA = j.sla || {};
+        S.me = j.me || '';
+        S._ipStats = null;
+
+        $('#logout').title =
+            'Sign out' + (S.me ? ' (' + S.me + ')' : '');
+
+        S.sel.forEach(i => {
+            if (!by(i)) {
+                S.sel.delete(i);
+            }
+        });
+
+        render();
+
+    } catch (e) {
+    }
+}
+
+
+/* =========================================================
+   TICKET DETAIL DRAWER
+   ========================================================= */
+
+async function openDrawer(id) {
+    S.cur = id;
+
+    const r = await fetch('/api/ticket?id=' + encodeURIComponent(id));
+
+    if (!r.ok) {
+        return;
+    }
+
+    const j = await r.json();
+
+    if (S.cur !== id) {
+        return;
+    }
+
+    const t = j.ticket;
+
+    const kv = (k, v) =>
+        `<div class="kv">
+            <span>${k}</span>
+            <b>${v}</b>
+        </div>`;
+
+    const sla = S.SLA[t.sev];
+
+    $('#dtitle').innerHTML =
+        '<b>' + esc(t.id) + '</b> ' +
+        sevPill(t) +
+        (t.overdue ? '<span class="late">Overdue</span>' : '');
+
+    const tl = j.events.map(e =>
+        `<li>
+            <b>${esc(e.what)}</b>
+            <div class="mu">
+                ${fdt(e.ts)}${e.actor ? ' - ' + esc(e.actor) : ''}
+            </div>
+        </li>`
+    ).join('');
+
+    const kids = j.children.map(c =>
+        `<button class="linkb" data-open="${esc(c.id)}">
+            ${esc(c.id)} - ${esc(c.desc)}
+        </button>`
+    ).join('');
+
+    $('#dbody').innerHTML = `
+        <div class="kv">
+            <span>Status</span>
+            ${stSel(t)}
+        </div>
+
+        ${kv('Opened', fdt(t.ts))}
+        ${kv('Rule', esc(t.rule || '-') + (t.level ? ' (level ' + esc(t.level) + ')' : ''))}
+        ${kv('Summary', esc(t.desc) || '-')}
+        ${kv('Agent', esc(t.agent) || '-')}
+        ${kv('Source IP', esc(t.ip) || '-')}
+
+        ${kv('Acknowledged', t.ack_ts ? fdt(t.ack_ts) : 'Not yet')}
+        ${kv('Time to acknowledge', dur(t.tta))}
+        ${kv('Target (' + t.sev + ')', sla ? dur(sla * 60) : '-')}
+
+        <div class="h3">Assignee and notes</div>
+
+        <input id="as"
+            value="${esc(t.assignee)}"
+            placeholder="Assignee (name)"
+            style="width:100%;margin-bottom:10px">
+
+        <textarea id="nt"
+            rows="4"
+            placeholder="Notes"
+            style="width:100%">${esc(j.notes)}</textarea>
+
+        <div style="display:flex;gap:12px;align-items:center;margin-top:10px">
+            <button class="btn" data-save="1">Save</button>
+            <span class="mu" id="sv"></span>
+        </div>
+
+        ${kids ? '<div class="h3">Linked tickets</div>' + kids : ''}
+
+        <div class="h3">Timeline</div>
+
+        <ol class="tl">
+            ${tl || '<li class="mu">No events recorded.</li>'}
+        </ol>
+
+        <div class="h3">Raw log</div>
+
+        ${t.kind === 'batch'
+            ? '<div class="mu">Batch reports have no single raw log. Open a linked ticket.</div>'
+            : `<pre class="raw">${j.raw
+                ? esc(j.raw)
+                : 'Not found in alerts.json (older than the scanned window, rotated, or a test alert).'
+            }</pre>`
+        }
+    `;
+
+    $('#dr').classList.add('on');
+    $('#dmask').classList.add('on');
+}
+
+
+/* =========================================================
+   CLOSE DETAIL DRAWER
+   ========================================================= */
+
+function closeDrawer() {
+    S.cur = null;
+
+    $('#dr').classList.remove('on');
+    $('#dmask').classList.remove('on');
+}
+
+
+/* =========================================================
+   DELETE TICKET MODAL
+   ========================================================= */
+
+function openDel() {
+    const n = S.del.length;
+
+    $('#mtxt').textContent =
+        n === 1
+            ? 'Delete ' + S.del[0] + '. A backup copy is saved first.'
+            : 'Delete ' + n + ' selected tickets. A backup copy is saved first.';
+
+    $('#kidsrow').style.display =
+        S.del.some(i => (by(i) || { children: [] }).children.length)
+            ? 'block'
+            : 'none';
+
+    $('#kids').checked = false;
+    $('#pw').value = '';
+    $('#err').textContent = '';
+
+    $('#mask').classList.add('on');
+    $('#pw').focus();
+}
+
+
+/* =========================================================
+   CLICK EVENT HANDLER
+   ========================================================= */
+
+document.addEventListener('click', async e => {
+    const T = e.target;
+
+    // Close dropdowns when clicking outside them.
+    if (!T.closest('.dd')) {
+        document.querySelectorAll('.dd[open]').forEach(d =>
+            d.removeAttribute('open')
+        );
+    }
+
+    const t = T.closest(
+        '[data-tab],[data-f],[data-rt],[data-tog],[data-del],' +
+        '[data-pg],[data-clr],[data-bapply],[data-bdel],[data-bclr],' +
+        '[data-open],[data-days],[data-save],[data-rng],[data-rapply],' +
+        '[data-ap],[data-acl],[data-mk],[data-bs],[data-bmk]'
+    );
+
+    if (t) {
+        const D = t.dataset;
+
+        // Navigation tabs.
+        if (D.tab) {
+            S.tab = D.tab;
+            closeDrawer();
+            render();
+
+            if (D.tab === 'audit') {
+                loadAudit();
+            }
+        }
+
+        // Ticket filters.
+        else if (D.f) {
+            S.f = D.f;
+            S.pg = 1;
+            render();
+        }
+
+        // Report tabs.
+        else if (D.rt) {
+            S.rt = D.rt;
+            render();
+        }
+
+        // Expand or collapse batch tickets.
+        else if (D.tog) {
+            S.open.has(D.tog)
+                ? S.open.delete(D.tog)
+                : S.open.add(D.tog);
+
+            render();
+        }
+
+        // Delete individual ticket.
+        else if (D.del) {
+            S.del = [D.del];
+            openDel();
+        }
+
+        // Ticket pagination.
+        else if (D.pg) {
+            S.pg += +D.pg;
+            render();
+        }
+
+        // Clear ticket filters.
+        else if (D.clr) {
+            S.q = S.fd1 = S.fd2 = S.fs = S.fa = S.fst = '';
+            S.pg = 1;
+            render();
+        }
+
+        // Apply bulk status change.
+        else if (D.bapply) {
+            await post('/api/bulk', {
+                ids: [...S.sel],
+                status: $('#bst').value
+            });
+
+            S.sel.clear();
+            load(true);
+        }
+
+        // Bulk delete selected tickets.
+        else if (D.bdel) {
+            S.del = [...S.sel];
+            openDel();
+        }
+
+        // Clear ticket selection.
+        else if (D.bclr) {
+            S.sel.clear();
+            render();
+        }
+
+        // Open ticket details.
+        else if (D.open) {
+            openDrawer(D.open);
+        }
+
+        // Change dashboard date range.
+        else if (D.days) {
+            S.days = +D.days;
+            render();
+        }
+
+        // Audit log pagination.
+        else if (D.ap) {
+            S.ap += +D.ap;
+            loadAudit(true);
+        }
+
+        // Open audit cleanup modal.
+        else if (D.acl) {
+            openClr();
+        }
+
+        // Create ticket from an individual batch alert.
+        else if (D.mk) {
+            bact('/api/batch/ticket', {
+                id: D.mk,
+                index: +D.mi,
+                rule: D.mr
+            });
+        }
+
+        // Create tickets for all unassigned batch alerts.
+        else if (D.bmk) {
+            bact(
+                '/api/batch/ticket',
+                {
+                    id: D.bmk,
+                    all: true
+                },
+                'Create ' + D.bn +
+                ' ticket(s) for the alerts in this batch that have none?'
+            );
+        }
+
+        // Update all tickets inside a batch.
+        else if (D.bs) {
+            bact(
+                '/api/batch/status',
+                {
+                    id: D.bid,
+                    status: D.bs
+                },
+                'Set the batch and every ticket inside it to ' + D.bs + '?'
+            );
+        }
+
+        // Apply date range preset.
+        else if (D.rng) {
+            const m = t.closest('.menu');
+
+            applyRng(
+                D.rng,
+                m.dataset.ra,
+                m.dataset.rb
+            );
+        }
+
+        // Apply custom date range.
+        else if (D.rapply) {
+            const m = t.closest('.menu');
+            const a = m.dataset.ra;
+            const b = m.dataset.rb;
+
+            S[a] = $('#rng1').value;
+            S[b] = $('#rng2').value;
+
+            if (S[a] && S[b] && S[a] > S[b]) {
+                const x = S[a];
+                S[a] = S[b];
+                S[b] = x;
+            }
+
+            S.pg = 1;
+            render();
+        }
+
+        // Save ticket metadata.
+        else if (D.save) {
+            const id = S.cur;
+
+            await post('/api/meta', {
+                id,
+                assignee: $('#as').value,
+                notes: $('#nt').value
+            });
+
+            load(true);
+            await openDrawer(id);
+
+            $('#sv').textContent = 'Saved';
+        }
+
+        return;
+    }
+
+    // Open ticket details when clicking a table row.
+    const r = T.closest('tr[data-row]');
+
+    if (r && !T.closest('select,input,a,button,.dd')) {
+        openDrawer(r.dataset.row);
+    }
+});
+
+
+/* =========================================================
+   CHANGE EVENT HANDLER
+   ========================================================= */
+
+document.addEventListener('change', async e => {
+    const t = e.target;
+    const D = t.dataset;
+
+    // Update ticket status.
+    if (D.st) {
+        D.v = t.value;
+
+        await post('/api/status', {
+            id: D.st,
+            status: t.value
+        });
+
+        await load(true);
+
+        if (S.cur === D.st) {
+            openDrawer(D.st);
+        }
+    }
+
+    // Change audit log page size.
+    else if (D.ak) {
+        S[D.ak] = +t.value;
+        S.ap = 1;
+        loadAudit(true);
+    }
+
+    // Update ticket filters or page size.
+    else if (D.k) {
+        S[D.k] = D.k === 'ps'
+            ? +t.value
+            : t.value;
+
+        S.pg = 1;
+        render();
+    }
+
+    // Select or deselect an individual ticket.
+    else if (D.sel) {
+        t.checked
+            ? S.sel.add(D.sel)
+            : S.sel.delete(D.sel);
+
+        render();
+    }
+
+    // Select or deselect all tickets on the current page.
+    else if (D.all !== undefined) {
+        pageList().forEach(x =>
+            t.checked
+                ? S.sel.add(x.id)
+                : S.sel.delete(x.id)
+        );
+
+        render();
+    }
+
+    // Custom report date filters.
+    else if (t.id === 'rf') {
+        S.from = t.value;
+        render();
+    }
+
+    else if (t.id === 'rtt') {
+        S.to = t.value;
+        render();
+    }
+
+    else if (t.id === 'rs') {
+        S.sev = t.value;
+        render();
+    }
+});
+
+
+/* =========================================================
+   SEARCH INPUT HANDLER
+   ========================================================= */
+
+document.addEventListener('input', e => {
+    if (e.target.id === 'q') {
+        S.q = e.target.value;
+        S.pg = 1;
+
+        const p = e.target.selectionStart;
+
+        render();
+
+        const q = $('#q');
+
+        q.focus();
+        q.setSelectionRange(p, p);
+    }
+});
+
+
+/* =========================================================
+   KEYBOARD SHORTCUTS
+   ========================================================= */
+
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+        closeDrawer();
+
+        $('#mask').classList.remove('on');
+        $('#amask').classList.remove('on');
+    }
+});
+
+
+/* =========================================================
+   DRAWER AND MODAL CONTROLS
+   ========================================================= */
+
+$('#dmask').onclick = closeDrawer;
+$('#dx').onclick = closeDrawer;
+
+$('#mc').onclick = () =>
+    $('#mask').classList.remove('on');
+
+
+/* =========================================================
+   AUDIT LOG CLEANUP
+   ========================================================= */
+
+function openClr() {
+    $('#apw').value = '';
+    $('#aerr').textContent = '';
+
+    $('#amask').classList.add('on');
+    $('#apw').focus();
+}
+
+$('#amc').onclick = () =>
+    $('#amask').classList.remove('on');
+
+
+$('#amok').onclick = async () => {
+    const v = $('#amode').value;
+
+    const r = await post('/api/audit/clear', {
+        password: $('#apw').value,
+        mode: v === 'all' ? 'all' : 'older',
+        days: v === 'all' ? 0 : +v
+    });
+
+    const j = await r.json();
+
+    if (!r.ok) {
+        $('#aerr').textContent = j.error;
+        return;
+    }
+
+    $('#amask').classList.remove('on');
+
+    S.ap = 1;
+    loadAudit(true);
+};
+
+
+/* =========================================================
+   DELETE TICKET CONFIRMATION
+   ========================================================= */
+
+$('#mok').onclick = async () => {
+    const r = await post('/api/delete', {
+        ids: S.del,
+        password: $('#pw').value,
+        with_children: $('#kids').checked
+    });
+
+    const j = await r.json();
+
+    if (!r.ok) {
+        $('#err').textContent = j.error;
+        return;
+    }
+
+    $('#mask').classList.remove('on');
+
+    S.sel.clear();
+
+    closeDrawer();
+    load(true);
+};
+
+
+/* =========================================================
+   SIDEBAR CONTROLS
+   ========================================================= */
+
+$('#pinb').onclick = () => {
+    $('#sb').classList.toggle('pin');
+    $('#pinb').classList.toggle('on');
+};
+
+
+/* =========================================================
+   AUDIT ACTOR NAME CONTROL
+   ========================================================= */
+
+$('#who').onclick = () => {
+    localStorage.removeItem('awb-actor');
+
+    actor();
+    showWho();
+};
+
+
+/* =========================================================
+   LOGOUT
+   ========================================================= */
+
+$('#logout').onclick = async () => {
+    try {
+        await fetch('/api/logout', {
+            method: 'POST',
+            headers: {
+                'X-AWB': '1'
+            },
+            body: '{}'
+        });
+    } catch (e) {
+    }
+
+    location.href = '/login';
+};
+
+
+/* =========================================================
+   THEME CONFIGURATION
+   ========================================================= */
+
+const SUN = `
+    <svg class="i" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/>
+    </svg>`;
+
+const MOON = `
+    <svg class="i" viewBox="0 0 24 24">
+        <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>
+    </svg>`;
+
+function theme(n) {
+    document.documentElement.dataset.theme = n;
+
+    localStorage.setItem('awb-theme', n);
+
+    $('#theme').innerHTML = n === 'dark'
+        ? SUN
+        : MOON;
+}
+
+// Initialize saved theme.
+theme(localStorage.getItem('awb-theme') || 'light');
+
+// Toggle between light and dark themes.
+$('#theme').onclick = () =>
+    theme(
+        document.documentElement.dataset.theme === 'dark'
+            ? 'light'
+            : 'dark'
+    );
+
+
+/* =========================================================
+   CLOCK AND AUTOMATIC DATA REFRESH
+   ========================================================= */
+
+// Update the displayed clock every second.
+setInterval(() => {
+    $('#clock').textContent =
+        new Date().toLocaleTimeString('en-US', {
+            ...TZ
+        }) + ' (UTC+8)';
+}, 1000);
+
+
+// Refresh ticket and audit data every five seconds.
+setInterval(() => {
+    load(false);
+
+    if (S.tab === 'audit') {
+        loadAudit();
+    }
+}, 5000);
+
+
+/* =========================================================
+   INITIALIZE APPLICATION
+   ========================================================= */
+
+showWho();
+load(true);
