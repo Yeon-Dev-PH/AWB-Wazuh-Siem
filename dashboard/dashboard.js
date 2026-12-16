@@ -790,7 +790,7 @@ function tickets() {
 
 function loadGeoCache() {
     try {
-        return JSON.parse(localStorage.getItem('awb-geo-cache') || '{}');
+        return JSON.parse(localStorage.getItem('awb-geo-cache2') || '{}');
     } catch (e) {
         return {};
     }
@@ -803,7 +803,7 @@ function saveGeoCache() {
 
     geoSaveT = setTimeout(() => {
         try {
-            localStorage.setItem('awb-geo-cache', JSON.stringify(S.geo));
+            localStorage.setItem('awb-geo-cache2', JSON.stringify(S.geo));
         } catch (e) {
         }
     }, 400);
@@ -825,8 +825,10 @@ function geoResolved() {
     }, 300);
 }
 
+const geoOk = g => !!g && !(g.fail && g.t && Date.now() - g.t > 12e4);
+
 async function geoLookup(ip) {
-    if (S.geo[ip] || S.geoPending.has(ip)) {
+    if (geoOk(S.geo[ip]) || S.geoPending.has(ip)) {
         return;
     }
 
@@ -849,10 +851,10 @@ async function geoLookup(ip) {
                 country: j.country || '',
                 asn: (j.connection && (j.connection.isp || j.connection.org)) || ''
             }
-            : { fail: true };
+            : { fail: true, t: Date.now() };
 
     } catch (e) {
-        S.geo[ip] = { fail: true };
+        S.geo[ip] = { fail: true, t: Date.now() };
 
     } finally {
         S.geoPending.delete(ip);
@@ -862,7 +864,7 @@ async function geoLookup(ip) {
 }
 
 function queueGeoLookups(ips) {
-    const todo = ips.filter(ip => !S.geo[ip] && !S.geoPending.has(ip));
+    const todo = ips.filter(ip => !geoOk(S.geo[ip]) && !S.geoPending.has(ip));
     let i = 0;
 
     const next = () => {
@@ -879,8 +881,17 @@ function queueGeoLookups(ips) {
     }
 }
 
+// Natural Earth projection, scale 176.15, centred at (480, 271.5):
+// this is the projection the world-land path was drawn with.
 function geoProject(lon, lat) {
-    return [(lon + 180) / 360 * 960, (90 - lat) / 180 * 480];
+    const l = lon * Math.PI / 180;
+    const p = lat * Math.PI / 180;
+    const p2 = p * p;
+    const p4 = p2 * p2;
+    const X = l * (.8707 - .131979 * p2 + p4 * (-.013791 + p4 * (.003971 * p2 - .001529 * p4)));
+    const Y = p * (1.007226 + p2 * (.015085 + p4 * (-.044475 + .028874 * p2 - .005916 * p4)));
+
+    return [480 + 176.15 * X, 271.5 - 176.15 * Y];
 }
 
 const riskCol = r =>
@@ -923,7 +934,7 @@ function ipGeoStats(inc, allTickets) {
         if (t.sev === 'Critical') o.crit++;
         if (t.sev === 'High') o.high++;
         if (t.overdue) o.over = true;
-        if (t.ts > o.last) o.last = t.ts;
+        if (t.tms > o.last) o.last = t.tms;
         o.tix.push(t);
 
         const rk = (t.rule || 'Unknown rule') + (t.desc ? ' - ' + t.desc : '');
@@ -937,8 +948,8 @@ function ipGeoStats(inc, allTickets) {
             return;
         }
 
-        if (!(t.ip in first) || t.ts < first[t.ip]) {
-            first[t.ip] = t.ts;
+        if (!(t.ip in first) || t.tms < first[t.ip]) {
+            first[t.ip] = t.tms;
         }
     });
 
@@ -1004,8 +1015,9 @@ const ago = ts => {
             : Math.round(m / 1440) + 'd ago';
 };
 
-// Wazuh Manager VM sits in GCP us-central1 (Iowa).
-const GM_SRV = [-93.6, 41.6];
+// Server marker. Shown at the company site (Makati, PH).
+// The GCP VM itself is in us-central1 (Iowa): use [-93.6, 41.6] for that.
+const GM_SRV = [121.02, 14.55];
 
 let gmV = { k: 1, x: 0, y: 0 };
 let gmK0 = 1;
@@ -1023,19 +1035,29 @@ function gmClamp() {
     gmV.y = h <= gmCH ? (gmCH - h) / 2 : Math.min(0, Math.max(gmCH - h, gmV.y));
 }
 
+let gmRaf = 0;
+
 function gmApply() {
     gmClamp();
 
-    const w = $('#geoworld');
-
-    if (w) {
-        w.setAttribute('transform', `translate(${gmV.x} ${gmV.y}) scale(${gmV.k})`);
+    if (gmRaf) {
+        return;
     }
 
-    gmPlace();
+    gmRaf = requestAnimationFrame(() => {
+        gmRaf = 0;
 
-    clearTimeout(gmReclusterT);
-    gmReclusterT = setTimeout(gmPins, 120);
+        const w = $('#geoworld');
+
+        if (w) {
+            w.setAttribute('transform', `translate(${gmV.x} ${gmV.y}) scale(${gmV.k})`);
+        }
+
+        gmPlace();
+
+        clearTimeout(gmReclusterT);
+        gmReclusterT = setTimeout(() => gmPins(true), 220);
+    });
 }
 
 function gmFit() {
@@ -1059,12 +1081,12 @@ function gmFit() {
 
     const was = gmV.k <= gmK0 * 1.001;
 
-    gmK0 = Math.min(gmCW / 960, gmCH / 480) || 1;
+    gmK0 = Math.max(gmCW / 960, gmCH / 480) || 1;
 
     if (gmFresh || was) {
         gmV.k = gmK0;
         gmV.x = (gmCW - 960 * gmK0) / 2;
-        gmV.y = (gmCH - 480 * gmK0) / 2;
+        gmV.y = gmCH / 2 - 215 * gmK0;
         gmFresh = false;
     }
 
@@ -1145,42 +1167,17 @@ function gmClusters() {
 }
 
 function gmPlace() {
-    const rows = gmRows();
+    const sc = 1 / gmV.k;
 
     document.querySelectorAll('#geopins .geopin').forEach(g => {
-        let x, y;
-
-        if (g.dataset.cl) {
-            const pts = g.dataset.cl.split('|')
-                .map(ip => rows.find(r => r.ip === ip))
-                .filter(r => r && r.geo)
-                .map(r => geoProject(r.geo.lon, r.geo.lat));
-
-            if (!pts.length) {
-                return;
-            }
-
-            x = pts.reduce((a, p) => a + p[0], 0) / pts.length;
-            y = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-
-        } else {
-            const r = rows.find(r => r.ip === g.dataset.ip);
-
-            if (!r || !r.geo) {
-                return;
-            }
-
-            [x, y] = geoProject(r.geo.lon, r.geo.lat);
-        }
-
-        g.setAttribute('transform', `translate(${x} ${y}) scale(${1 / gmV.k})`);
+        g.setAttribute('transform', `translate(${g.dataset.x} ${g.dataset.y}) scale(${sc})`);
     });
 
     const gs = $('#geosrv');
 
     if (gs) {
         const [sx, sy] = geoProject(GM_SRV[0], GM_SRV[1]);
-        gs.setAttribute('transform', `translate(${sx} ${sy}) scale(${1 / gmV.k})`);
+        gs.setAttribute('transform', `translate(${sx} ${sy}) scale(${sc})`);
     }
 }
 
@@ -1247,7 +1244,7 @@ function gmArc() {
         `stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>`;
 }
 
-function gmPins() {
+function gmPins(light) {
     const v = gmVisible();
 
     if (S.mapSel && !v.find(r => r.ip === S.mapSel)) {
@@ -1258,9 +1255,7 @@ function gmPins() {
         S.mapSel = v[0].ip;
     }
 
-    let g = `<g id="geosrv"><rect x="-4" y="-4" width="8" height="8" rx="2" fill="var(--srv)" ` +
-        `stroke="var(--card)" stroke-width="1.2"/><text y="-9" font-size="8" text-anchor="middle" ` +
-        `fill="var(--tx)">Server</text></g>`;
+    let g = '';
 
     gmClusters().forEach(grp => {
         if (grp.length > 1) {
@@ -1277,17 +1272,23 @@ function gmPins() {
                     `stroke="var(--card)" stroke-width="1"/>`;
             }
 
-            g += `<g class="geopin" data-cl="${grp.map(r => r.ip).join('|')}">` +
+            const pc = grp.map(r => geoProject(r.geo.lon, r.geo.lat));
+            const cx = pc.reduce((a, p) => a + p[0], 0) / pc.length;
+            const cy = pc.reduce((a, p) => a + p[1], 0) / pc.length;
+
+            g += `<g class="geopin" data-x="${cx}" data-y="${cy}" data-cl="${grp.map(r => r.ip).join('|')}">` +
                 `${dots}<circle r="11" fill="transparent"/></g>`;
             return;
         }
 
         const r = grp[0];
-        const rad = Math.min(5.5, 2.4 + Math.sqrt(gmCnt(r)) * .42);
+        const rad = Math.min(13, 4 + Math.sqrt(gmCnt(r)) * .95);
         const c = gmCol(r);
         const isSel = r.ip === S.mapSel;
 
-        g += `<g class="geopin${isSel ? ' on' : ''}" data-ip="${esc(r.ip)}">` +
+        const [px, py] = geoProject(r.geo.lon, r.geo.lat);
+
+        g += `<g class="geopin${isSel ? ' on' : ''}" data-x="${px}" data-y="${py}" data-ip="${esc(r.ip)}">` +
             (r.blocked
                 ? `<circle r="${rad}" fill="var(--bg)" stroke="var(--mut)" stroke-width="1.4" stroke-dasharray="2 2"/>`
                 : r.isNew
@@ -1305,15 +1306,23 @@ function gmPins() {
             `<circle r="${rad + 6}" fill="transparent"/></g>`;
     });
 
+    g += `<g id="geosrv" pointer-events="none"><rect x="-10" y="-10" width="20" height="20" rx="4" ` +
+        `fill="var(--srv)" fill-opacity=".16" stroke="var(--srv)" stroke-width="2.4"/></g>`;
+
     const el = $('#geopins');
 
     if (el) {
         el.innerHTML = g;
     }
 
+    gmPlace();
+
+    if (light) {
+        return;
+    }
+
     gmHeat();
     gmArc();
-    gmPlace();
     gmDetail();
 }
 
@@ -1336,7 +1345,7 @@ function gmDetail() {
         ? `${esc(r.geo.city || 'Unknown city')}, ${esc(r.geo.country || 'Unknown country')}`
         : 'Locating&hellip;';
 
-    const tix = r.tix.slice().sort((a, b) => b.ts - a.ts).slice(0, 2).map(t =>
+    const tix = r.tix.slice().sort((a, b) => b.tms - a.tms).slice(0, 2).map(t =>
         `<button class="geotk" data-tid="${esc(t.id)}">` +
         `<span>${esc(t.id)} &middot; ${esc(t.rule || '')}${t.desc ? ' ' + esc(t.desc) : ''}</span>` +
         `${sevPill(t)}</button>`
@@ -1424,7 +1433,7 @@ function initMap() {
 
     const rows = gmRows();
 
-    queueGeoLookups(rows.map(r => r.ip).filter(ip => !S.geo[ip]));
+    queueGeoLookups(rows.map(r => r.ip).filter(ip => !geoOk(S.geo[ip])));
 
     const done = gmVisible();
     const countries = new Set(done.map(r => r.geo.country).filter(Boolean)).size;
@@ -1601,6 +1610,8 @@ function initMap() {
     $('#geozo').onclick = () => gmZoomAt(gmCW / 2, gmCH / 2, 1 / 1.6);
     $('#geozr').onclick = () => {
         gmV.k = gmK0;
+        gmV.x = (gmCW - 960 * gmK0) / 2;
+        gmV.y = gmCH / 2 - 215 * gmK0;
         gmApply();
     };
 
@@ -1803,8 +1814,8 @@ function dash() {
             return;
         }
 
-        if (!(t.ip in firstSeen) || t.ts < firstSeen[t.ip]) {
-            firstSeen[t.ip] = t.ts;
+        if (!(t.ip in firstSeen) || t.tms < firstSeen[t.ip]) {
+            firstSeen[t.ip] = t.tms;
         }
     });
 
@@ -1822,6 +1833,20 @@ function dash() {
             (firstSeen[t.ip] ?? 0) < now - 864e5
         ).map(t => t.ip)
     ).size;
+
+    // ---- Delta helper: flag comparisons against a partly covered period ----
+    const firstTs = Math.min(...S.d.filter(t => t.kind === 'incident').map(t => t.tms), Date.now());
+    const prevStart = Date.now() - (2 * n - 1) * 864e5;
+    const partial = firstTs > prevStart;
+
+    const kd = (c, p) => {
+        const h = kpiDelta(c, p);
+
+        return partial && h
+            ? h.replace('class="dl ', 'title="Compared with a period the data only partly covers (tickets start ' +
+                dayKey(firstTs) + ')" class="dl part ').replace('</span>', '*</span>')
+            : h;
+    };
 
     // ---- Prototype v5 cards: daily series, hours, donuts ----
     const rowsAll = gmRows();
@@ -1849,7 +1874,7 @@ function dash() {
     const hrs = Array(24).fill(0);
 
     inc.forEach(t => {
-        const h = parseInt(hf.format(new Date(t.ts)), 10);
+        const h = parseInt(hf.format(new Date(t.tms)), 10);
 
         if (h >= 0 && h < 24) {
             hrs[h]++;
@@ -1953,6 +1978,7 @@ function dash() {
                     <span><i style="background:var(--high)"></i>High only</span>
                     <span><i style="border:2px solid var(--new);background:none"></i>New: fast sonar</span>
                     <span><i style="background:none;border:2px dashed var(--mut)"></i>Blocked</span>
+                    <span><i style="background:var(--srv);border-radius:2px"></i>Server</span>
                 </div>
 
                 <div class="geozoom">
@@ -1991,7 +2017,7 @@ function dash() {
                 <i class="ic"><svg viewBox="0 0 24 24"><path d="M4 19h16M7 19V9M12 19V5M17 19v-7"/></svg></i>
                 <div>
                     <small>Alerts in range</small>
-                    <div class="num"><b>${inc.length}</b>${kpiDelta(inc.length, prevInc.length)}</div>
+                    <div class="num"><b>${inc.length}</b>${kd(inc.length, prevInc.length)}</div>
                 </div>
             </div>
 
@@ -2001,7 +2027,7 @@ function dash() {
                     <small>Critical</small>
                     <div class="num">
                         <b style="color:var(--crit)">${sevRows[0][1]}</b>
-                        ${kpiDelta(sevRows[0][1], prevCrit)}
+                        ${kd(sevRows[0][1], prevCrit)}
                     </div>
                 </div>
             </div>
@@ -2010,7 +2036,7 @@ function dash() {
                 <i class="ic"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 3"/><circle cx="12" cy="12" r="9"/></svg></i>
                 <div>
                     <small>Overdue now</small>
-                    <div class="num"><b>${S.d.filter(t => t.overdue).length}</b></div>
+                    <div class="num"><b>${S.d.filter(t => t.kind === 'incident' && t.overdue).length}</b></div>
                 </div>
             </div>
 
@@ -2028,7 +2054,7 @@ function dash() {
                     <small>New source IPs (24 h)</small>
                     <div class="num">
                         <b style="color:var(--new)">${newIPs}</b>
-                        ${kpiDelta(newIPs, prevNewIPs)}
+                        ${kd(newIPs, prevNewIPs)}
                     </div>
                 </div>
             </div>
@@ -2490,6 +2516,13 @@ async function load(force) {
         const j = JSON.parse(txt);
 
         S.d = j.tickets;
+
+        // ts arrives as text: keep a numeric copy for all date maths
+        S.d.forEach(t => {
+            const n = typeof t.ts === 'number' ? t.ts : Date.parse(t.ts);
+
+            t.tms = isNaN(n) ? Date.parse(String(t.ts).replace(' ', 'T')) : n;
+        });
         S.ST = j.statuses;
         S.CL = j.closed;
         S.SLA = j.sla || {};
@@ -3161,14 +3194,26 @@ setInterval(() => {
 }, 1000);
 
 
-// Refresh ticket and audit data every five seconds.
-setInterval(() => {
-    load(false);
+// Refresh ticket and audit data (never overlapping, paused when the tab is hidden).
+let loadBusy = false;
 
-    if (S.tab === 'audit') {
-        loadAudit();
+setInterval(async () => {
+    if (loadBusy || document.hidden) {
+        return;
     }
-}, 5000);
+
+    loadBusy = true;
+
+    try {
+        await load(false);
+
+        if (S.tab === 'audit') {
+            await loadAudit();
+        }
+    } finally {
+        loadBusy = false;
+    }
+}, 15000);
 
 
 /* =========================================================

@@ -1903,7 +1903,7 @@ h2 {
 
 /* bigger map */
 .dv .geomap {
-    height: clamp(360px, 52vh, 660px);
+    height: clamp(420px, 62vh, 780px);
 }
 
 @media (max-width: 760px) {
@@ -1919,6 +1919,8 @@ h2 {
     stroke-opacity: .45;
     stroke-width: .6;
     stroke-linejoin: round;
+    pointer-events: none;
+    shape-rendering: optimizeSpeed;
 }
 
 /* sonar: NEW = fast double ring, others = slow ambient ring */
@@ -2231,3 +2233,9 @@ h2 {
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+
+/* trend colours: MORE alerts is bad (red), fewer is good (green) */
+.dv .dl.up { color: var(--crit); }
+.dv .dl.dn { color: var(--live); }
+.dv .dl.part { color: var(--mut); }
