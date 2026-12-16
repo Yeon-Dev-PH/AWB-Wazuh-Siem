@@ -1771,3 +1771,463 @@ h2 {
         order: 1;
     }
 }
+
+
+/* =========================================================
+   DASHBOARD v5 (copy of prototype v5 layout)
+   Everything is scoped under .dv so other tabs are unchanged.
+   ========================================================= */
+
+.dv {
+    --new: #7c3aed;
+    --hitx: #7a5a00;
+    --land: #e3e5ef;
+    --crit: #dc2626;
+    --critbg: #fde3e1;
+    --high: #e5a800;
+    --highbg: #fff2bf;
+    --pri: #4f3bd9;
+    --pri2: #ece9fc;
+    --live: #1e9e56;
+    --srv: #2563eb;
+}
+
+[data-theme=dark] .dv {
+    --new: #b79cff;
+    --hitx: #ffd23f;
+    --land: #262839;
+    --crit: #ff5c5c;
+    --critbg: #4a1f1d;
+    --high: #ffd23f;
+    --highbg: #4a3d0c;
+    --pri: #8b7cf6;
+    --pri2: #2a2750;
+    --live: #4cd98a;
+    --srv: #6ea0ff;
+}
+
+.dv .geocard {
+    padding: 12px 14px 10px;
+    border-radius: 12px;
+    margin-bottom: 10px;
+}
+
+.dv .geotop {
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.dv .geotop h3 {
+    font-size: 13px;
+    margin-right: 0;
+}
+
+.dv .geotop .mu,
+.dv .geomsub {
+    font-size: 11px;
+    margin: 0 8px 0 0;
+}
+
+.dv .geochips {
+    display: flex;
+    gap: 4px;
+}
+
+.dv .geochips button,
+.dv .geozoom button {
+    all: unset;
+    box-sizing: border-box;
+    border: 1px solid var(--bd);
+    background: var(--card);
+    color: var(--mut);
+    border-radius: 99px;
+    padding: 1px 11px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.dv .geochips button.on {
+    background: var(--pri2);
+    color: var(--pri);
+    border-color: var(--pri);
+}
+
+.dv .geochips button[data-f=c].on {
+    background: var(--critbg);
+    color: var(--crit);
+    border-color: var(--crit);
+}
+
+.dv .geochips button[data-f=h].on {
+    background: var(--highbg);
+    color: var(--hitx);
+    border-color: var(--high);
+}
+
+.dv #geofind {
+    width: 168px;
+    padding: 3px 10px;
+    font-size: 12px;
+    border-radius: 8px;
+    background: var(--card);
+}
+
+.dv .geolegend {
+    font-size: 11px;
+    gap: 12px;
+}
+
+.dv .geolegend i {
+    width: 9px;
+    height: 9px;
+    margin-right: 4px;
+}
+
+.dv .geozoom {
+    margin-left: auto;
+}
+
+.dv .geozoom button {
+    width: auto;
+    height: auto;
+    min-width: 28px;
+    border-radius: 8px;
+    padding: 1px 9px;
+    text-align: center;
+}
+
+.dv .geozoom button:hover {
+    background: var(--pri2);
+    color: var(--pri);
+}
+
+/* bigger map */
+.dv .geomap {
+    height: clamp(360px, 52vh, 660px);
+}
+
+@media (max-width: 760px) {
+    .dv .geomap {
+        height: 300px;
+    }
+}
+
+/* land colours like the prototype */
+.dv .geoland {
+    fill: var(--land);
+    stroke: var(--mut);
+    stroke-opacity: .45;
+    stroke-width: .6;
+    stroke-linejoin: round;
+}
+
+/* sonar: NEW = fast double ring, others = slow ambient ring */
+.geoson {
+    fill: none;
+    stroke-width: 1;
+    transform-box: fill-box;
+    transform-origin: center;
+    pointer-events: none;
+    animation: dvsn 1s linear infinite;
+}
+
+.geoson.d {
+    animation-delay: .5s;
+}
+
+.geoson.od {
+    animation-name: dvso;
+    animation-duration: 4.2s;
+}
+
+@keyframes dvsn {
+    from { transform: scale(1); opacity: .95; }
+    to   { transform: scale(3.4); opacity: 0; }
+}
+
+@keyframes dvso {
+    from { transform: scale(1); opacity: .35; }
+    to   { transform: scale(2.2); opacity: 0; }
+}
+
+.dv .geoinfo {
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.dv .geopanel {
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 12px;
+    max-height: 170px;
+    overflow: auto;
+    min-height: 0;
+}
+
+.dv .geolb {
+    font-size: 11px;
+}
+
+.dv .geoip {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 13px;
+    letter-spacing: .01em;
+}
+
+.dv .asn {
+    font-size: 10px;
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: var(--accent2bg);
+    color: var(--accent2);
+    white-space: nowrap;
+}
+
+.dv .risk {
+    font-size: 10px;
+    padding: 1px 7px;
+    border-radius: 99px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dv .pill.n {
+    background: var(--new);
+    color: #fff;
+    font-size: 10px;
+    padding: 1px 8px;
+    border-radius: 99px;
+}
+
+.dv .geotk {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    padding: 3px 0;
+    border-top: 1px dashed var(--bd);
+    color: var(--mut);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.dv .geotk:hover {
+    color: var(--tx);
+}
+
+.dv .geoni {
+    all: unset;
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 1px solid var(--new);
+    color: var(--new);
+    border-radius: 8px;
+    padding: 2px 8px;
+    font-size: 12px;
+    margin-top: 5px;
+    cursor: pointer;
+}
+
+.dv .geofoot {
+    border-top: 1px dashed var(--bd);
+    margin-top: 6px;
+    padding-top: 3px;
+    font-size: 11px;
+    color: var(--mut);
+}
+
+/* attempts-by-hour strip */
+.dv .geohs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--mut);
+}
+
+.dv .geohm {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(24, minmax(0, 1fr));
+    gap: 2px;
+}
+
+.dv .geohm div {
+    height: 12px;
+    border-radius: 3px;
+    background: var(--pri);
+}
+
+/* KPI strip */
+.dv .kpis {
+    margin-bottom: 10px;
+}
+
+/* bottom row */
+.dvbr {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: 3.3fr 2.4fr 2.2fr 2fr;
+    height: clamp(190px, 28vh, 260px);
+    margin-bottom: 10px;
+}
+
+.dvc {
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 12px;
+    padding: 10px 12px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.dvc h3 {
+    margin: 0 0 6px;
+    font: 600 13px/1.3 var(--head);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.dvc h3 span {
+    font-size: 11px;
+    font-weight: 400;
+    font-family: Inter, sans-serif;
+    color: var(--mut);
+}
+
+.dvcb {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+.dvcb svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.dvll {
+    display: flex;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--mut);
+    margin-bottom: 2px;
+}
+
+.dvll i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    margin-right: 4px;
+}
+
+.dvdr3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    flex: 1;
+    min-height: 0;
+}
+
+.dvdn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 11px;
+    color: var(--mut);
+    text-align: center;
+}
+
+.dvdn svg {
+    width: 74px;
+    height: 74px;
+}
+
+.dvdn b {
+    color: var(--tx);
+    font-weight: 600;
+}
+
+.dvdn .cap {
+    color: var(--tx);
+    font-weight: 500;
+    font-size: 12px;
+}
+
+.dvstk {
+    display: grid;
+    grid-template-rows: 1fr 1fr 1fr;
+    gap: 8px;
+    min-height: 0;
+}
+
+.dvstk .dvc {
+    min-height: 0;
+    overflow: hidden;
+}
+
+.dvrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    margin: 3px 0;
+}
+
+.dvrow .n {
+    width: 96px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dvrow .b {
+    flex: 1;
+    height: 6px;
+    background: var(--bg);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.dvrow .b i {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--pri);
+}
+
+.dvrow .v {
+    width: 24px;
+    text-align: right;
+    color: var(--mut);
+}
+
+@media (max-width: 1000px) {
+    .dvbr {
+        height: auto;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .dvbr > .dvc {
+        height: 210px;
+    }
+}
+
+@media (max-width: 640px) {
+    .dvbr {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

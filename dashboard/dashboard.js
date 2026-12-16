@@ -87,6 +87,8 @@ let S = {
     geo: loadGeoCache(),
     geoPending: new Set(),
     mapSel: null,
+    mapF: 'all',
+    blocked: new Set(),
     _ipStats: null
 };
 
@@ -912,7 +914,7 @@ function ipGeoStats(inc, allTickets) {
         }
 
         if (!m[t.ip]) {
-            m[t.ip] = { ip: t.ip, n: 0, crit: 0, high: 0, over: false, rules: {} };
+            m[t.ip] = { ip: t.ip, n: 0, crit: 0, high: 0, over: false, rules: {}, last: 0, tix: [] };
         }
 
         const o = m[t.ip];
@@ -921,6 +923,8 @@ function ipGeoStats(inc, allTickets) {
         if (t.sev === 'Critical') o.crit++;
         if (t.sev === 'High') o.high++;
         if (t.overdue) o.over = true;
+        if (t.ts > o.last) o.last = t.ts;
+        o.tix.push(t);
 
         const rk = (t.rule || 'Unknown rule') + (t.desc ? ' - ' + t.desc : '');
         o.rules[rk] = (o.rules[rk] || 0) + 1;
@@ -948,10 +952,13 @@ function ipGeoStats(inc, allTickets) {
             Math.round(freq * 45 + sevW * 40 + (o.over ? 15 : 0))
         ));
 
+        const bl = S.blocked.has(o.ip);
+
         return {
             ...o,
             risk,
-            isNew: (now - (first[o.ip] ?? 0)) < 864e5,
+            blocked: bl,
+            isNew: !bl && (now - (first[o.ip] ?? 0)) < 864e5,
             topRule: Object.entries(o.rules).sort((a, b) => b[1] - a[1])[0]?.[0] || '-',
             geo: S.geo[o.ip] || null
         };
@@ -978,9 +985,27 @@ function gmRows() {
     return S._ipStats;
 }
 
+const gmCnt = r =>
+    S.mapF === 'c' ? r.crit : S.mapF === 'h' ? r.high : r.n;
+
 function gmVisible() {
-    return gmRows().filter(r => r.geo && !r.geo.fail && r.geo.lat != null);
+    return gmRows().filter(r =>
+        r.geo && !r.geo.fail && r.geo.lat != null && gmCnt(r) > 0
+    );
 }
+
+const ago = ts => {
+    const m = Math.max(1, Math.round((Date.now() - ts) / 6e4));
+
+    return m < 60
+        ? m + 'm ago'
+        : m < 1440
+            ? Math.round(m / 60) + 'h ago'
+            : Math.round(m / 1440) + 'd ago';
+};
+
+// Wazuh Manager VM sits in GCP us-central1 (Iowa).
+const GM_SRV = [-93.6, 41.6];
 
 let gmV = { k: 1, x: 0, y: 0 };
 let gmK0 = 1;
@@ -1126,8 +1151,7 @@ function gmPlace() {
         let x, y;
 
         if (g.dataset.cl) {
-            const ips = g.dataset.cl.split('|');
-            const pts = ips
+            const pts = g.dataset.cl.split('|')
                 .map(ip => rows.find(r => r.ip === ip))
                 .filter(r => r && r.geo)
                 .map(r => geoProject(r.geo.lon, r.geo.lat));
@@ -1151,6 +1175,13 @@ function gmPlace() {
 
         g.setAttribute('transform', `translate(${x} ${y}) scale(${1 / gmV.k})`);
     });
+
+    const gs = $('#geosrv');
+
+    if (gs) {
+        const [sx, sy] = geoProject(GM_SRV[0], GM_SRV[1]);
+        gs.setAttribute('transform', `translate(${sx} ${sy}) scale(${1 / gmV.k})`);
+    }
 }
 
 function gmHeat() {
@@ -1169,19 +1200,17 @@ function gmHeat() {
         byC[k].x += x;
         byC[k].y += y;
         byC[k].n++;
-        byC[k].c += r.n;
+        byC[k].c += gmCnt(r);
     });
 
     const mx = Math.max(1, ...Object.values(byC).map(o => o.c));
     let g = '';
 
     Object.values(byC).forEach(o => {
-        const cx = o.x / o.n;
-        const cy = o.y / o.n;
         const t = o.c / mx;
 
-        g += `<circle cx="${cx}" cy="${cy}" r="${(10 + t * 34).toFixed(1)}" ` +
-            `fill="var(--pri)" opacity="${(.08 + t * .24).toFixed(2)}"/>`;
+        g += `<circle cx="${o.x / o.n}" cy="${o.y / o.n}" r="${(10 + t * 34).toFixed(1)}" ` +
+            `fill="var(--pri)" opacity="${(.1 + t * .26).toFixed(2)}"/>`;
     });
 
     const el = $('#geoheat');
@@ -1191,7 +1220,32 @@ function gmHeat() {
     }
 }
 
-const gmCol = r => r.crit > 0 ? 'var(--crit)' : 'var(--high)';
+const gmCol = r =>
+    S.mapF === 'c' ? 'var(--crit)'
+        : S.mapF === 'h' ? 'var(--high)'
+            : r.crit > 0 ? 'var(--crit)' : 'var(--high)';
+
+function gmArc() {
+    const el = $('#geoarc');
+
+    if (!el) {
+        return;
+    }
+
+    const r = gmVisible().find(x => x.ip === S.mapSel);
+
+    if (!r) {
+        el.innerHTML = '';
+        return;
+    }
+
+    const [x1, y1] = geoProject(r.geo.lon, r.geo.lat);
+    const [x2, y2] = geoProject(GM_SRV[0], GM_SRV[1]);
+
+    el.innerHTML = `<path d="M${x1},${y1}Q${(x1 + x2) / 2},${Math.min(y1, y2) - 70} ${x2},${y2}" ` +
+        `fill="none" stroke="var(--tx)" stroke-opacity=".5" stroke-width="1.3" ` +
+        `stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>`;
+}
 
 function gmPins() {
     const v = gmVisible();
@@ -1204,11 +1258,15 @@ function gmPins() {
         S.mapSel = v[0].ip;
     }
 
-    let g = '';
+    let g = `<g id="geosrv"><rect x="-4" y="-4" width="8" height="8" rx="2" fill="var(--srv)" ` +
+        `stroke="var(--card)" stroke-width="1.2"/><text y="-9" font-size="8" text-anchor="middle" ` +
+        `fill="var(--tx)">Server</text></g>`;
 
     gmClusters().forEach(grp => {
         if (grp.length > 1) {
-            const c = grp.some(r => r.crit > 0) ? 'var(--crit)' : 'var(--high)';
+            const c = S.mapF === 'c' ? 'var(--crit)'
+                : S.mapF === 'h' ? 'var(--high)'
+                    : grp.some(r => r.crit > 0) ? 'var(--crit)' : 'var(--high)';
             const n = Math.min(3, grp.length);
             const off = [[0, -3.4], [3, 2], [-3, 2]];
             let dots = '';
@@ -1225,20 +1283,22 @@ function gmPins() {
         }
 
         const r = grp[0];
-        const rad = Math.min(6, 2.6 + Math.sqrt(r.n) * .5);
+        const rad = Math.min(5.5, 2.4 + Math.sqrt(gmCnt(r)) * .42);
         const c = gmCol(r);
         const isSel = r.ip === S.mapSel;
 
         g += `<g class="geopin${isSel ? ' on' : ''}" data-ip="${esc(r.ip)}">` +
-            (r.isNew
-                ? `<circle class="geoson" r="${rad}" stroke="${c}"/>` +
-                  `<circle class="geoson d" r="${rad}" stroke="${c}"/>`
-                : '') +
-            `<circle r="${rad}" fill="${c}" stroke="var(--card)" stroke-width="1"/>` +
+            (r.blocked
+                ? `<circle r="${rad}" fill="var(--bg)" stroke="var(--mut)" stroke-width="1.4" stroke-dasharray="2 2"/>`
+                : r.isNew
+                    ? `<circle class="geoson" r="${rad}" stroke="${c}"/>` +
+                      `<circle class="geoson d" r="${rad}" stroke="${c}"/>`
+                    : `<circle class="geoson od" r="${rad}" stroke="${c}"/>`) +
+            (r.blocked ? '' : `<circle r="${rad}" fill="${c}" stroke="var(--card)" stroke-width="1"/>`) +
             `<circle class="sl" r="${rad + 3}" fill="none" stroke="var(--tx)" stroke-width="1"/>` +
             (r.isNew
                 ? `<g pointer-events="none">` +
-                  `<rect x="${rad + 2}" y="${-rad - 11}" width="22" height="10" rx="5" fill="var(--pri)"/>` +
+                  `<rect x="${rad + 2}" y="${-rad - 11}" width="22" height="10" rx="5" fill="var(--new)"/>` +
                   `<text x="${rad + 13}" y="${-rad - 3.5}" text-anchor="middle" font-size="7" ` +
                   `font-weight="700" fill="#fff">NEW</text></g>`
                 : '') +
@@ -1252,6 +1312,7 @@ function gmPins() {
     }
 
     gmHeat();
+    gmArc();
     gmPlace();
     gmDetail();
 }
@@ -1266,7 +1327,8 @@ function gmDetail() {
     const r = gmRows().find(x => x.ip === S.mapSel);
 
     if (!r) {
-        d.innerHTML = '<span class="mu">No source IPs in this range yet.</span>';
+        d.innerHTML = '<div class="geolb">Selected IP</div>' +
+            '<span class="mu">No source IPs for this filter.</span>';
         return;
     }
 
@@ -1274,32 +1336,34 @@ function gmDetail() {
         ? `${esc(r.geo.city || 'Unknown city')}, ${esc(r.geo.country || 'Unknown country')}`
         : 'Locating&hellip;';
 
+    const tix = r.tix.slice().sort((a, b) => b.ts - a.ts).slice(0, 2).map(t =>
+        `<button class="geotk" data-tid="${esc(t.id)}">` +
+        `<span>${esc(t.id)} &middot; ${esc(t.rule || '')}${t.desc ? ' ' + esc(t.desc) : ''}</span>` +
+        `${sevPill(t)}</button>`
+    ).join('');
+
     d.innerHTML = `
-        <div class="geolb">Selected source IP</div>
+        <div class="geolb">Selected IP</div>
         <div class="geoip">
             ${esc(r.ip)}
-            ${r.isNew ? '<span class="pill" style="background:var(--pri2);color:var(--pri)">NEW</span>' : ''}
+            ${r.isNew ? '<span class="pill n">NEW</span>' : ''}
+            ${r.blocked ? '<span class="pill" style="background:var(--bd);color:var(--mut)">Blocked</span>' : ''}
         </div>
-        <div class="mu" style="margin:2px 0 8px">${loc}</div>
+        <div class="mu">${loc}</div>
 
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        <div style="margin:5px 0;display:flex;gap:5px;flex-wrap:wrap">
             ${r.geo && r.geo.asn ? `<span class="asn">${esc(r.geo.asn)}</span>` : ''}
             <span class="risk" style="background:${riskBg(r.risk)};color:${riskCol(r.risk)}">
                 Risk ${r.risk}
             </span>
         </div>
 
-        <div class="mu" style="margin-bottom:8px">
+        <div class="mu" style="margin:4px 0">
             <b style="color:var(--crit)">${r.crit}</b> critical &middot;
-            <b style="color:var(--high)">${r.high}</b> high &middot;
-            ${r.n} alert(s) total
+            <b style="color:var(--hitx)">${r.high}</b> high &middot;
+            last ${ago(r.last)}
         </div>
-
-        <div class="mu" style="margin-bottom:4px">Top rule: ${esc(r.topRule)}</div>
-
-        <button class="geoviewbtn" data-geoview="${esc(r.ip)}">
-            View all tickets for this IP &rarr;
-        </button>
+        ${tix}
     `;
 }
 
@@ -1310,16 +1374,19 @@ function gmList() {
         return;
     }
 
-    const rows = gmRows().filter(r => r.isNew);
+    const rows = gmRows();
+    const nw = rows.filter(r => r.isNew);
+    const nb = rows.filter(r => r.blocked).length;
 
     el.innerHTML = '<div class="geolb">New source IPs (first seen in 24 h)</div>' +
-        (rows.length
-            ? rows.map(r =>
+        (nw.length
+            ? nw.map(r =>
                 `<button class="geoni" data-ip="${esc(r.ip)}">` +
                 `${esc(r.ip)}${r.geo && r.geo.city ? ' &middot; ' + esc(r.geo.city) : ''}` +
                 `</button>`
             ).join('')
-            : '<span class="mu">None in the last 24 hours.</span>');
+            : '<span class="mu">None in the last 24 hours.</span>') +
+        (nb ? `<div class="geofoot">${nb} IP${nb === 1 ? '' : 's'} already blocked</div>` : '');
 }
 
 function gmSelect(ip) {
@@ -1329,6 +1396,7 @@ function gmSelect(ip) {
         g.classList.toggle('on', g.dataset.ip === ip)
     );
 
+    gmArc();
     gmDetail();
 }
 
@@ -1362,8 +1430,11 @@ function initMap() {
     const countries = new Set(done.map(r => r.geo.country).filter(Boolean)).size;
 
     $('#geomsub').textContent =
-        done.length + ' of ' + rows.length + ' source IP(s) geolocated' +
-        (countries ? ' · ' + countries + ' countries' : '');
+        done.length + ' IP' + (done.length === 1 ? '' : 's') +
+        ' \u00b7 ' + countries + ' countr' + (countries === 1 ? 'y' : 'ies') +
+        (rows.length > done.length && S.mapF === 'all'
+            ? ' \u00b7 ' + (rows.length - done.length) + ' not located'
+            : '');
 
     gmFit();
     gmPins();
@@ -1515,8 +1586,8 @@ function initMap() {
 
         const [x, y] = geoProject(r.geo.lon, r.geo.lat);
 
-        tip.textContent = (r.isNew ? 'NEW - ' : '') + r.ip +
-            (r.geo.city ? ' - ' + r.geo.city : '') + ' - ' + r.n + ' alert(s)';
+        tip.textContent = (r.isNew ? 'NEW \u00b7 ' : r.blocked ? 'Blocked \u00b7 ' : '') + r.ip +
+            (r.geo.city ? ' \u00b7 ' + r.geo.city : '') + ' \u00b7 ' + gmCnt(r) + ' attempts';
         tip.style.left = (gmV.x + x * gmV.k) + 'px';
         tip.style.top = (gmV.y + y * gmV.k) + 'px';
         tip.style.opacity = 1;
@@ -1554,7 +1625,37 @@ function initMap() {
         gmFocusIp(r.ip);
     };
 
+    $('#geochips').onclick = e => {
+        const b = e.target.closest('button');
+
+        if (!b) {
+            return;
+        }
+
+        S.mapF = b.dataset.f;
+
+        [...$('#geochips').children].forEach(x =>
+            x.classList.toggle('on', x === b)
+        );
+
+        const vis = gmVisible();
+        const cs = new Set(vis.map(r => r.geo.country).filter(Boolean)).size;
+
+        $('#geomsub').textContent =
+            vis.length + ' IP' + (vis.length === 1 ? '' : 's') +
+            ' \u00b7 ' + cs + ' countr' + (cs === 1 ? 'y' : 'ies');
+
+        gmPins();
+    };
+
     $('#geodet').onclick = e => {
+        const tk = e.target.closest('[data-tid]');
+
+        if (tk) {
+            openDrawer(tk.dataset.tid);
+            return;
+        }
+
         const b = e.target.closest('[data-geoview]');
 
         if (!b) {
@@ -1722,6 +1823,105 @@ function dash() {
         ).map(t => t.ip)
     ).size;
 
+    // ---- Prototype v5 cards: daily series, hours, donuts ----
+    const rowsAll = gmRows();
+    const dayOf = ip => firstSeen[ip] != null ? dayKey(firstSeen[ip]) : '';
+
+    const dd = keys.map(k => {
+        const day = inc.filter(t => dayKey(t.ts) === k);
+        const ips = new Set(day.map(t => t.ip).filter(Boolean));
+
+        return {
+            l: k.slice(5),
+            c: day.filter(t => t.sev === 'Critical').length,
+            h: day.filter(t => t.sev === 'High').length,
+            u: ips.size,
+            nw: [...ips].filter(ip => dayOf(ip) === k).length
+        };
+    });
+
+    S._dc = dd;
+
+    const hf = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Manila', hour: '2-digit', hourCycle: 'h23'
+    });
+
+    const hrs = Array(24).fill(0);
+
+    inc.forEach(t => {
+        const h = parseInt(hf.format(new Date(t.ts)), 10);
+
+        if (h >= 0 && h < 24) {
+            hrs[h]++;
+        }
+    });
+
+    const hm = Math.max(1, ...hrs);
+
+    const hcells = hrs.map((h, i) =>
+        `<div title="${String(i).padStart(2, '0')}:00 \u00b7 ${h} attempts" ` +
+        `style="opacity:${(.1 + h / hm * .9).toFixed(2)}"></div>`
+    ).join('');
+
+    const ackN = inc.filter(t => t.ack_ts || t.status !== 'New').length;
+
+    const lateN = inc.filter(t =>
+        t.overdue ||
+        (t.tta != null && S.SLA[t.sev] && t.tta > S.SLA[t.sev] * 60)
+    ).length;
+
+    const blN = rowsAll.filter(r => r.blocked).length;
+    const total = inc.length || 0;
+    const slaPct = total ? Math.round((total - lateN) / total * 100) : 100;
+
+    const donut = (it, ct, cap) => {
+        const C = 2 * Math.PI * 30;
+        const T = it.reduce((a, x) => a + x.v, 0) || 1;
+        let off = 0;
+        let o = '';
+
+        it.forEach(x => {
+            const l = x.v / T * C;
+
+            o += `<circle cx="40" cy="40" r="30" fill="none" stroke="${x.c}" stroke-width="11" ` +
+                `stroke-dasharray="${l} ${C - l}" stroke-dashoffset="${-off}" transform="rotate(-90 40 40)"/>`;
+            off += l;
+        });
+
+        return `<div class="dvdn"><svg viewBox="0 0 80 80">${o}` +
+            `<text x="40" y="45" text-anchor="middle" font-size="15" font-weight="600" fill="var(--tx)">${ct}</text></svg>` +
+            `<div class="cap">${cap}</div>` +
+            it.filter(x => x.l).map(x =>
+                `<div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${x.c};margin-right:4px"></i>` +
+                `${x.l} <b>${x.v}</b></div>`
+            ).join('') +
+            `</div>`;
+    };
+
+    const rbars = (arr, col) => {
+        const m = Math.max(1, ...arr.map(a => a[1]));
+
+        return arr.length
+            ? arr.map(([l, c]) =>
+                `<div class="dvrow"><span class="n" title="${esc(l)}">${esc(l)}</span>` +
+                `<span class="b"><i style="width:${Math.round(c / m * 100)}%;${col ? 'background:' + col : ''}"></i></span>` +
+                `<span class="v">${c}</span></div>`
+            ).join('')
+            : '<div class="mu">No data yet.</div>';
+    };
+
+    const cc = {};
+
+    rowsAll.forEach(r => {
+        if (r.geo && !r.geo.fail && r.geo.country) {
+            cc[r.geo.country] = (cc[r.geo.country] || 0) + r.n;
+        }
+    });
+
+    const topC = Object.entries(cc).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const topR = top(t => t.rule ? t.rule + ' ' + t.desc : '', 3);
+    const topA = top(t => t.agent, 3);
+
     return `
         <h2>Dashboard</h2>
         <p class="d">Alerts from individual incident tickets. Days use UTC+8.</p>
@@ -1734,23 +1934,31 @@ function dash() {
             ).join('')}
         </div>
 
+        <div class="dv">
         <div class="geocard">
             <div class="geotop">
                 <h3>Attack origins</h3>
                 <span class="mu geomsub" id="geomsub"></span>
 
-                <div class="geolegend">
-                    <span><i style="background:var(--crit)"></i>Critical</span>
-                    <span><i style="background:var(--high)"></i>High</span>
-                    <span><i style="background:var(--pri)"></i>New (24h)</span>
+                <div class="geochips" id="geochips">
+                    <button data-f="all" class="${S.mapF === 'all' ? 'on' : ''}">All</button>
+                    <button data-f="c" class="${S.mapF === 'c' ? 'on' : ''}">Critical</button>
+                    <button data-f="h" class="${S.mapF === 'h' ? 'on' : ''}">High</button>
                 </div>
 
                 <input id="geofind" placeholder="Find IP, city or country">
 
+                <div class="geolegend">
+                    <span><i style="background:var(--crit)"></i>Critical</span>
+                    <span><i style="background:var(--high)"></i>High only</span>
+                    <span><i style="border:2px solid var(--new);background:none"></i>New: fast sonar</span>
+                    <span><i style="background:none;border:2px dashed var(--mut)"></i>Blocked</span>
+                </div>
+
                 <div class="geozoom">
                     <button id="geozi" title="Zoom in">+</button>
                     <button id="geozo" title="Zoom out">&minus;</button>
-                    <button id="geozr" title="Reset view">&#8634;</button>
+                    <button id="geozr" title="Reset view">Reset</button>
                 </div>
             </div>
 
@@ -1759,6 +1967,7 @@ function dash() {
                     <g id="geoworld">
                         <use href="#worldland" class="geoland"/>
                         <g id="geoheat"></g>
+                        <g id="geoarc"></g>
                         <g id="geopins"></g>
                     </g>
                 </svg>
@@ -1768,6 +1977,12 @@ function dash() {
             <div class="geoinfo">
                 <div class="geopanel" id="geodet"></div>
                 <div class="geopanel" id="geonl"></div>
+            </div>
+
+            <div class="geohs">
+                <span>Attempts by hour</span><span>00</span>
+                <div class="geohm">${hcells}</div>
+                <span>23</span><span>UTC+8 &middot; scroll or pinch to zoom, drag to pan</span>
             </div>
         </div>
 
@@ -1812,40 +2027,159 @@ function dash() {
                 <div>
                     <small>New source IPs (24 h)</small>
                     <div class="num">
-                        <b style="color:var(--pri)">${newIPs}</b>
+                        <b style="color:var(--new)">${newIPs}</b>
                         ${kpiDelta(newIPs, prevNewIPs)}
                     </div>
                 </div>
             </div>
         </div>
 
-        <div class="grid2">
-            <div class="panel wide">
-                <h3>Alerts per day</h3>
-                <div class="dwrap">${cols}</div>
+        <div class="dvbr">
+            <div class="dvc">
+                <h3>Overview <span>status, SLA and blocked IPs</span></h3>
+                <div class="dvdr3">
+                    ${donut([
+                        { v: total - ackN, c: 'var(--pri)', l: 'Open' },
+                        { v: ackN, c: 'var(--live)', l: 'Acked' }
+                    ], total, 'Status')}
+                    ${donut([
+                        { v: total - lateN, c: 'var(--live)', l: 'In SLA' },
+                        { v: lateN, c: 'var(--bd)', l: 'Late' }
+                    ], slaPct + '%', 'SLA')}
+                    ${donut([
+                        { v: rowsAll.length - blN, c: 'var(--pri)', l: 'Active' },
+                        { v: blN, c: 'var(--mut)', l: 'Blocked' }
+                    ], rowsAll.length, 'IPs')}
+                </div>
             </div>
 
-            <div class="panel">
-                <h3>By severity</h3>
-                ${hb(sevRows)}
+            <div class="dvc">
+                <h3>Alerts per day <span>by severity</span></h3>
+                <div class="dvll">
+                    <span><i style="background:var(--crit)"></i>Critical</span>
+                    <span><i style="background:var(--high)"></i>High</span>
+                </div>
+                <div class="dvcb"><svg id="dvch"></svg></div>
             </div>
 
-            <div class="panel">
-                <h3>Top rules</h3>
-                ${hb(top(t => t.rule ? t.rule + ' - ' + t.desc : ''))}
+            <div class="dvc">
+                <h3>Source IPs per day <span>total vs new</span></h3>
+                <div class="dvll">
+                    <span><i style="background:var(--pri)"></i>Unique</span>
+                    <span><i style="background:var(--new)"></i>New</span>
+                </div>
+                <div class="dvcb"><svg id="dvln"></svg></div>
             </div>
 
-            <div class="panel">
-                <h3>Top source IPs</h3>
-                ${hb(top(t => t.ip))}
-            </div>
-
-            <div class="panel">
-                <h3>Top agents</h3>
-                ${hb(top(t => t.agent))}
+            <div class="dvstk">
+                <div class="dvc"><h3>Top countries <span>alerts</span></h3>${rbars(topC, 'var(--crit)')}</div>
+                <div class="dvc"><h3>Top rules <span>alerts</span></h3>${rbars(topR)}</div>
+                <div class="dvc"><h3>Top targeted assets <span>alerts</span></h3>${rbars(topA, 'var(--accent2)')}</div>
             </div>
         </div>
+        </div>
     `;
+}
+
+
+
+/* =========================================================
+   DASHBOARD CHARTS (prototype v5: bars + line, sized to card)
+   ========================================================= */
+
+let dvRO = null;
+
+function dashCharts() {
+    const d = S._dc;
+    const a = $('#dvch');
+    const b = $('#dvln');
+
+    if (!d || !a || !b || !d.length) {
+        return;
+    }
+
+    const ax = (W, H, L, B, top) => {
+        let o = '';
+
+        for (let i = 0; i <= 3; i++) {
+            const y = 6 + (H - B - 6) * (1 - i / 3);
+
+            o += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--bd)"/>` +
+                `<text x="0" y="${y + 3}" font-size="10" fill="var(--mut)">${Math.round(top * i / 3)}</text>`;
+        }
+
+        return o;
+    };
+
+    const L = 22;
+    const B = 16;
+
+    let W = a.parentElement.clientWidth;
+    let H = a.parentElement.clientHeight;
+
+    if (W < 40 || H < 40) {
+        return;
+    }
+
+    const pw = (W - L) / d.length;
+    const top = Math.ceil(Math.max(...d.map(x => x.c + x.h)) / 3) * 3 || 3;
+    const sc = v => v / top * (H - B - 6);
+    const bw = Math.min(pw * .66, 22);
+    const st = Math.ceil(d.length / 6);
+    let o = ax(W, H, L, B, top);
+
+    d.forEach((x, i) => {
+        const cx = L + pw * i + (pw - bw) / 2;
+        const hh = sc(x.h);
+        const hc = sc(x.c);
+        const y0 = H - B;
+
+        if (x.h) {
+            o += `<rect x="${cx}" y="${y0 - hh}" width="${bw}" height="${hh}" rx="2" fill="var(--high)"/>`;
+        }
+
+        if (x.c) {
+            o += `<rect x="${cx}" y="${y0 - hh - hc - (x.h ? 1.5 : 0)}" width="${bw}" height="${hc}" rx="2" fill="var(--crit)"/>`;
+        }
+
+        if (i % st === 0) {
+            o += `<text x="${cx + bw / 2}" y="${H - 3}" font-size="10" text-anchor="middle" fill="var(--mut)">${x.l}</text>`;
+        }
+    });
+
+    a.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    a.innerHTML = o;
+
+    W = b.parentElement.clientWidth;
+    H = b.parentElement.clientHeight;
+
+    const pw2 = (W - L - 6) / Math.max(1, d.length - 1);
+    const t3 = Math.ceil((Math.max(1, ...d.map(x => x.u)) + 1) / 3) * 3;
+    const y = v => 6 + (H - B - 6) * (1 - v / t3);
+
+    const line = (arr, c) =>
+        `<polyline fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" ` +
+        `points="${arr.map((v, i) => (L + pw2 * i) + ',' + y(v)).join(' ')}"/>` +
+        arr.map((v, i) =>
+            `<circle cx="${L + pw2 * i}" cy="${y(v)}" r="2.4" fill="${c}"/>`
+        ).join('');
+
+    b.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    b.innerHTML = ax(W, H, L, B, t3) +
+        line(d.map(x => x.u), 'var(--pri)') +
+        line(d.map(x => x.nw), 'var(--new)') +
+        d.map((x, i) =>
+            i % Math.ceil(d.length / 5) === 0
+                ? `<text x="${L + pw2 * i}" y="${H - 3}" font-size="10" text-anchor="middle" fill="var(--mut)">${x.l}</text>`
+                : ''
+        ).join('');
+
+    if (!dvRO) {
+        dvRO = new ResizeObserver(() => dashCharts());
+    }
+
+    dvRO.disconnect();
+    dvRO.observe(a.parentElement);
 }
 
 
@@ -2121,6 +2455,7 @@ function render() {
 
     if (S.tab === 'dash') {
         initMap();
+        dashCharts();
     }
 }
 
@@ -2160,6 +2495,15 @@ async function load(force) {
         S.SLA = j.sla || {};
         S.me = j.me || '';
         S._ipStats = null;
+
+        try {
+            const br = await fetch('/api/blocked');
+            if (br.ok) {
+                const bj = await br.json();
+                S.blocked = new Set(bj.blocked || []);
+            }
+        } catch (e) {
+        }
 
         $('#logout').title =
             'Sign out' + (S.me ? ' (' + S.me + ')' : '');
