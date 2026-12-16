@@ -934,7 +934,7 @@ function ipGeoStats(inc, allTickets) {
         if (t.sev === 'Critical') o.crit++;
         if (t.sev === 'High') o.high++;
         if (t.overdue) o.over = true;
-        if (t.ts > o.last) o.last = t.ts;
+        if (t.tms > o.last) o.last = t.tms;
         o.tix.push(t);
 
         const rk = (t.rule || 'Unknown rule') + (t.desc ? ' - ' + t.desc : '');
@@ -948,8 +948,8 @@ function ipGeoStats(inc, allTickets) {
             return;
         }
 
-        if (!(t.ip in first) || t.ts < first[t.ip]) {
-            first[t.ip] = t.ts;
+        if (!(t.ip in first) || t.tms < first[t.ip]) {
+            first[t.ip] = t.tms;
         }
     });
 
@@ -1035,19 +1035,29 @@ function gmClamp() {
     gmV.y = h <= gmCH ? (gmCH - h) / 2 : Math.min(0, Math.max(gmCH - h, gmV.y));
 }
 
+let gmRaf = 0;
+
 function gmApply() {
     gmClamp();
 
-    const w = $('#geoworld');
-
-    if (w) {
-        w.setAttribute('transform', `translate(${gmV.x} ${gmV.y}) scale(${gmV.k})`);
+    if (gmRaf) {
+        return;
     }
 
-    gmPlace();
+    gmRaf = requestAnimationFrame(() => {
+        gmRaf = 0;
 
-    clearTimeout(gmReclusterT);
-    gmReclusterT = setTimeout(gmPins, 120);
+        const w = $('#geoworld');
+
+        if (w) {
+            w.setAttribute('transform', `translate(${gmV.x} ${gmV.y}) scale(${gmV.k})`);
+        }
+
+        gmPlace();
+
+        clearTimeout(gmReclusterT);
+        gmReclusterT = setTimeout(() => gmPins(true), 220);
+    });
 }
 
 function gmFit() {
@@ -1071,12 +1081,12 @@ function gmFit() {
 
     const was = gmV.k <= gmK0 * 1.001;
 
-    gmK0 = Math.min(gmCW / 960, gmCH / 480) || 1;
+    gmK0 = Math.max(gmCW / 960, gmCH / 480) || 1;
 
     if (gmFresh || was) {
         gmV.k = gmK0;
         gmV.x = (gmCW - 960 * gmK0) / 2;
-        gmV.y = (gmCH - 480 * gmK0) / 2;
+        gmV.y = gmCH / 2 - 215 * gmK0;
         gmFresh = false;
     }
 
@@ -1157,42 +1167,17 @@ function gmClusters() {
 }
 
 function gmPlace() {
-    const rows = gmRows();
+    const sc = 1 / gmV.k;
 
     document.querySelectorAll('#geopins .geopin').forEach(g => {
-        let x, y;
-
-        if (g.dataset.cl) {
-            const pts = g.dataset.cl.split('|')
-                .map(ip => rows.find(r => r.ip === ip))
-                .filter(r => r && r.geo)
-                .map(r => geoProject(r.geo.lon, r.geo.lat));
-
-            if (!pts.length) {
-                return;
-            }
-
-            x = pts.reduce((a, p) => a + p[0], 0) / pts.length;
-            y = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-
-        } else {
-            const r = rows.find(r => r.ip === g.dataset.ip);
-
-            if (!r || !r.geo) {
-                return;
-            }
-
-            [x, y] = geoProject(r.geo.lon, r.geo.lat);
-        }
-
-        g.setAttribute('transform', `translate(${x} ${y}) scale(${1 / gmV.k})`);
+        g.setAttribute('transform', `translate(${g.dataset.x} ${g.dataset.y}) scale(${sc})`);
     });
 
     const gs = $('#geosrv');
 
     if (gs) {
         const [sx, sy] = geoProject(GM_SRV[0], GM_SRV[1]);
-        gs.setAttribute('transform', `translate(${sx} ${sy}) scale(${1 / gmV.k})`);
+        gs.setAttribute('transform', `translate(${sx} ${sy}) scale(${sc})`);
     }
 }
 
@@ -1259,7 +1244,15 @@ function gmArc() {
         `stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>`;
 }
 
-function gmPins() {
+// One expanding sonar ring, animated with SVG <animate> (works without CSS).
+function gmRing(rad, col, dur, delay, mx, op) {
+    return `<circle r="${rad}" fill="none" stroke="${col}" stroke-width="1.6" opacity="0" pointer-events="none">` +
+        `<animate attributeName="r" values="${rad};${(rad * mx).toFixed(1)}" dur="${dur}s" begin="${delay}s" repeatCount="indefinite"/>` +
+        `<animate attributeName="opacity" values="${op};0" dur="${dur}s" begin="${delay}s" repeatCount="indefinite"/>` +
+        `</circle>`;
+}
+
+function gmPins(light) {
     const v = gmVisible();
 
     if (S.mapSel && !v.find(r => r.ip === S.mapSel)) {
@@ -1270,8 +1263,7 @@ function gmPins() {
         S.mapSel = v[0].ip;
     }
 
-    let g = `<g id="geosrv"><rect x="-4" y="-4" width="8" height="8" rx="2" fill="var(--srv)" ` +
-        `stroke="var(--card)" stroke-width="1.2"/></g>`;
+    let g = '';
 
     gmClusters().forEach(grp => {
         if (grp.length > 1) {
@@ -1288,23 +1280,29 @@ function gmPins() {
                     `stroke="var(--card)" stroke-width="1"/>`;
             }
 
-            g += `<g class="geopin" data-cl="${grp.map(r => r.ip).join('|')}">` +
+            const pc = grp.map(r => geoProject(r.geo.lon, r.geo.lat));
+            const cx = pc.reduce((a, p) => a + p[0], 0) / pc.length;
+            const cy = pc.reduce((a, p) => a + p[1], 0) / pc.length;
+
+            g += `<g class="geopin" data-x="${cx}" data-y="${cy}" data-cl="${grp.map(r => r.ip).join('|')}">` +
                 `${dots}<circle r="11" fill="transparent"/></g>`;
             return;
         }
 
         const r = grp[0];
-        const rad = Math.min(5.5, 2.4 + Math.sqrt(gmCnt(r)) * .42);
+        const cn = gmCnt(r);
+        const rad = cn < 10 ? 5.5 : Math.min(12, 5.5 + (cn - 10) * .2);
         const c = gmCol(r);
         const isSel = r.ip === S.mapSel;
 
-        g += `<g class="geopin${isSel ? ' on' : ''}" data-ip="${esc(r.ip)}">` +
+        const [px, py] = geoProject(r.geo.lon, r.geo.lat);
+
+        g += `<g class="geopin${isSel ? ' on' : ''}" data-x="${px}" data-y="${py}" data-ip="${esc(r.ip)}">` +
             (r.blocked
                 ? `<circle r="${rad}" fill="var(--bg)" stroke="var(--mut)" stroke-width="1.4" stroke-dasharray="2 2"/>`
                 : r.isNew
-                    ? `<circle class="geoson" r="${rad}" stroke="${c}"/>` +
-                      `<circle class="geoson d" r="${rad}" stroke="${c}"/>`
-                    : `<circle class="geoson od" r="${rad}" stroke="${c}"/>`) +
+                    ? gmRing(rad, c, 1.1, 0, 3.4, .95) + gmRing(rad, c, 1.1, .55, 3.4, .95)
+                    : gmRing(rad, c, 2.6, 0, 2.8, .65) + gmRing(rad, c, 2.6, 1.3, 2.8, .65)) +
             (r.blocked ? '' : `<circle r="${rad}" fill="${c}" stroke="var(--card)" stroke-width="1"/>`) +
             `<circle class="sl" r="${rad + 3}" fill="none" stroke="var(--tx)" stroke-width="1"/>` +
             (r.isNew
@@ -1316,15 +1314,23 @@ function gmPins() {
             `<circle r="${rad + 6}" fill="transparent"/></g>`;
     });
 
+    g += `<g id="geosrv" pointer-events="none"><rect x="-8.5" y="-8.5" width="17" height="17" rx="3.5" ` +
+        `fill="none" stroke="var(--srv)" stroke-width="2"/></g>`;
+
     const el = $('#geopins');
 
     if (el) {
         el.innerHTML = g;
     }
 
+    gmPlace();
+
+    if (light) {
+        return;
+    }
+
     gmHeat();
     gmArc();
-    gmPlace();
     gmDetail();
 }
 
@@ -1347,7 +1353,7 @@ function gmDetail() {
         ? `${esc(r.geo.city || 'Unknown city')}, ${esc(r.geo.country || 'Unknown country')}`
         : 'Locating&hellip;';
 
-    const tix = r.tix.slice().sort((a, b) => b.ts - a.ts).slice(0, 2).map(t =>
+    const tix = r.tix.slice().sort((a, b) => b.tms - a.tms).slice(0, 2).map(t =>
         `<button class="geotk" data-tid="${esc(t.id)}">` +
         `<span>${esc(t.id)} &middot; ${esc(t.rule || '')}${t.desc ? ' ' + esc(t.desc) : ''}</span>` +
         `${sevPill(t)}</button>`
@@ -1612,6 +1618,8 @@ function initMap() {
     $('#geozo').onclick = () => gmZoomAt(gmCW / 2, gmCH / 2, 1 / 1.6);
     $('#geozr').onclick = () => {
         gmV.k = gmK0;
+        gmV.x = (gmCW - 960 * gmK0) / 2;
+        gmV.y = gmCH / 2 - 215 * gmK0;
         gmApply();
     };
 
@@ -1814,8 +1822,8 @@ function dash() {
             return;
         }
 
-        if (!(t.ip in firstSeen) || t.ts < firstSeen[t.ip]) {
-            firstSeen[t.ip] = t.ts;
+        if (!(t.ip in firstSeen) || t.tms < firstSeen[t.ip]) {
+            firstSeen[t.ip] = t.tms;
         }
     });
 
@@ -1835,7 +1843,7 @@ function dash() {
     ).size;
 
     // ---- Delta helper: flag comparisons against a partly covered period ----
-    const firstTs = Math.min(...S.d.filter(t => t.kind === 'incident').map(t => t.ts), Date.now());
+    const firstTs = Math.min(...S.d.filter(t => t.kind === 'incident').map(t => t.tms), Date.now());
     const prevStart = Date.now() - (2 * n - 1) * 864e5;
     const partial = firstTs > prevStart;
 
@@ -1874,7 +1882,7 @@ function dash() {
     const hrs = Array(24).fill(0);
 
     inc.forEach(t => {
-        const h = parseInt(hf.format(new Date(t.ts)), 10);
+        const h = parseInt(hf.format(new Date(t.tms)), 10);
 
         if (h >= 0 && h < 24) {
             hrs[h]++;
@@ -2516,6 +2524,13 @@ async function load(force) {
         const j = JSON.parse(txt);
 
         S.d = j.tickets;
+
+        // ts arrives as text: keep a numeric copy for all date maths
+        S.d.forEach(t => {
+            const n = typeof t.ts === 'number' ? t.ts : Date.parse(t.ts);
+
+            t.tms = isNaN(n) ? Date.parse(String(t.ts).replace(' ', 'T')) : n;
+        });
         S.ST = j.statuses;
         S.CL = j.closed;
         S.SLA = j.sla || {};
@@ -3187,14 +3202,26 @@ setInterval(() => {
 }, 1000);
 
 
-// Refresh ticket and audit data every five seconds.
-setInterval(() => {
-    load(false);
+// Refresh ticket and audit data (never overlapping, paused when the tab is hidden).
+let loadBusy = false;
 
-    if (S.tab === 'audit') {
-        loadAudit();
+setInterval(async () => {
+    if (loadBusy || document.hidden) {
+        return;
     }
-}, 5000);
+
+    loadBusy = true;
+
+    try {
+        await load(false);
+
+        if (S.tab === 'audit') {
+            await loadAudit();
+        }
+    } finally {
+        loadBusy = false;
+    }
+}, 15000);
 
 
 /* =========================================================
