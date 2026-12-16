@@ -881,8 +881,17 @@ function queueGeoLookups(ips) {
     }
 }
 
+// Natural Earth projection, scale 176.15, centred at (480, 271.5):
+// this is the projection the world-land path was drawn with.
 function geoProject(lon, lat) {
-    return [(lon + 180) / 360 * 960, (90 - lat) / 180 * 480];
+    const l = lon * Math.PI / 180;
+    const p = lat * Math.PI / 180;
+    const p2 = p * p;
+    const p4 = p2 * p2;
+    const X = l * (.8707 - .131979 * p2 + p4 * (-.013791 + p4 * (.003971 * p2 - .001529 * p4)));
+    const Y = p * (1.007226 + p2 * (.015085 + p4 * (-.044475 + .028874 * p2 - .005916 * p4)));
+
+    return [480 + 176.15 * X, 271.5 - 176.15 * Y];
 }
 
 const riskCol = r =>
@@ -1006,8 +1015,9 @@ const ago = ts => {
             : Math.round(m / 1440) + 'd ago';
 };
 
-// Wazuh Manager VM sits in GCP us-central1 (Iowa).
-const GM_SRV = [-93.6, 41.6];
+// Server marker. Shown at the company site (Makati, PH).
+// The GCP VM itself is in us-central1 (Iowa): use [-93.6, 41.6] for that.
+const GM_SRV = [121.02, 14.55];
 
 let gmV = { k: 1, x: 0, y: 0 };
 let gmK0 = 1;
@@ -1824,6 +1834,20 @@ function dash() {
         ).map(t => t.ip)
     ).size;
 
+    // ---- Delta helper: flag comparisons against a partly covered period ----
+    const firstTs = Math.min(...S.d.filter(t => t.kind === 'incident').map(t => t.ts), Date.now());
+    const prevStart = Date.now() - (2 * n - 1) * 864e5;
+    const partial = firstTs > prevStart;
+
+    const kd = (c, p) => {
+        const h = kpiDelta(c, p);
+
+        return partial && h
+            ? h.replace('class="dl ', 'title="Compared with a period the data only partly covers (tickets start ' +
+                dayKey(firstTs) + ')" class="dl part ').replace('</span>', '*</span>')
+            : h;
+    };
+
     // ---- Prototype v5 cards: daily series, hours, donuts ----
     const rowsAll = gmRows();
     const dayOf = ip => firstSeen[ip] != null ? dayKey(firstSeen[ip]) : '';
@@ -1993,7 +2017,7 @@ function dash() {
                 <i class="ic"><svg viewBox="0 0 24 24"><path d="M4 19h16M7 19V9M12 19V5M17 19v-7"/></svg></i>
                 <div>
                     <small>Alerts in range</small>
-                    <div class="num"><b>${inc.length}</b>${kpiDelta(inc.length, prevInc.length)}</div>
+                    <div class="num"><b>${inc.length}</b>${kd(inc.length, prevInc.length)}</div>
                 </div>
             </div>
 
@@ -2003,7 +2027,7 @@ function dash() {
                     <small>Critical</small>
                     <div class="num">
                         <b style="color:var(--crit)">${sevRows[0][1]}</b>
-                        ${kpiDelta(sevRows[0][1], prevCrit)}
+                        ${kd(sevRows[0][1], prevCrit)}
                     </div>
                 </div>
             </div>
@@ -2012,7 +2036,7 @@ function dash() {
                 <i class="ic"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 3"/><circle cx="12" cy="12" r="9"/></svg></i>
                 <div>
                     <small>Overdue now</small>
-                    <div class="num"><b>${S.d.filter(t => t.overdue).length}</b></div>
+                    <div class="num"><b>${S.d.filter(t => t.kind === 'incident' && t.overdue).length}</b></div>
                 </div>
             </div>
 
@@ -2030,7 +2054,7 @@ function dash() {
                     <small>New source IPs (24 h)</small>
                     <div class="num">
                         <b style="color:var(--new)">${newIPs}</b>
-                        ${kpiDelta(newIPs, prevNewIPs)}
+                        ${kd(newIPs, prevNewIPs)}
                     </div>
                 </div>
             </div>
