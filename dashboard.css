@@ -2250,3 +2250,6 @@ h2 {
 /* smooth fade when the map filter / search changes the pins */
 .dvin .geopin { animation: dvin .3s ease both; }
 @keyframes dvin { from { opacity: 0; } to { opacity: 1; } }
+
+/* Lines toggle button */
+.dv .geozoom button.on { background: var(--pri2); color: var(--pri); border-color: var(--pri); }

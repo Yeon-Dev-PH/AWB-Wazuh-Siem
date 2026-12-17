@@ -1001,7 +1001,8 @@ const gmCnt = r =>
 
 function gmVisible() {
     return gmRows().filter(r =>
-        r.geo && !r.geo.fail && r.geo.lat != null && gmCnt(r) > 0
+        r.geo && !r.geo.fail && r.geo.lat != null && gmCnt(r) > 0 &&
+        !GM_HIDE.includes(r.ip)
     );
 }
 
@@ -1018,6 +1019,9 @@ const ago = ts => {
 // Server marker. Shown at the company site (Makati, PH).
 // The GCP VM itself is in us-central1 (Iowa): use [-93.6, 41.6] for that.
 const GM_SRV = [121.02, 14.55];
+
+// Test / internal source IPs that should not be drawn as attack pins.
+const GM_HIDE = ['136.158.28.205'];
 
 let gmV = { k: 1, x: 0, y: 0 };
 let gmK0 = 1;
@@ -1177,7 +1181,7 @@ function gmPlace() {
 
     if (gs) {
         const [sx, sy] = geoProject(GM_SRV[0], GM_SRV[1]);
-        gs.setAttribute('transform', `translate(${sx} ${sy}) scale(${sc}) translate(16 -16)`);
+        gs.setAttribute('transform', `translate(${sx} ${sy}) scale(${sc})`);
     }
 }
 
@@ -1231,6 +1235,27 @@ const gmCol = r =>
             : r.crit > 0 ? 'var(--crit)' : 'var(--high)';
 
 function gmArc() {
+    const el = $('#geoarc');
+
+    if (!el) {
+        return;
+    }
+
+    const vis = gmVisible();
+    const list = S.mapArcs ? vis : vis.filter(x => x.ip === S.mapSel);
+    const [x2, y2] = geoProject(GM_SRV[0], GM_SRV[1]);
+
+    el.innerHTML = list.map(r => {
+        const [x1, y1] = geoProject(r.geo.lon, r.geo.lat);
+        const on = r.ip === S.mapSel;
+
+        return `<path d="M${x1},${y1}Q${(x1 + x2) / 2},${Math.min(y1, y2) - 70} ${x2},${y2}" ` +
+            `fill="none" stroke="var(--tx)" stroke-opacity="${on ? .55 : .3}" stroke-width="1.3" ` +
+            `stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>`;
+    }).join('');
+}
+
+function gmArcOld() {
     const el = $('#geoarc');
 
     if (!el) {
@@ -1339,8 +1364,10 @@ function gmPins(light) {
             `<circle r="${rad + 6}" fill="transparent"/></g>`;
     });
 
-    g += `<g id="geosrv" pointer-events="none"><rect x="-5" y="-5" width="10" height="10" rx="2" ` +
-        `fill="var(--srv)" stroke="#fff" stroke-width="1.4"/></g>`;
+    g += `<g id="geosrv" pointer-events="none"><circle r="5.5" ` +
+        `fill="var(--live)" stroke="var(--card)" stroke-width="1"/>` +
+        gmRing(5.5, 'var(--live)', 2.2, 0, 3, .85) +
+        gmRing(5.5, 'var(--live)', 2.2, 1.1, 3, .85) + `</g>`;
 
     const el = $('#geopins');
 
@@ -1417,7 +1444,7 @@ function gmList() {
     }
 
     const rows = gmRows();
-    const nw = rows.filter(r => r.isNew);
+    const nw = rows.filter(r => r.isNew && !GM_HIDE.includes(r.ip));
     const nb = rows.filter(r => r.blocked).length;
 
     el.innerHTML = '<div class="geolb">New source IPs (first seen in 24 h)</div>' +
@@ -1638,6 +1665,12 @@ function initMap() {
 
     gp.onmouseout = () => {
         tip.style.opacity = 0;
+    };
+
+    $('#geoarcs').onclick = e => {
+        S.mapArcs = !S.mapArcs;
+        e.currentTarget.classList.toggle('on', !!S.mapArcs);
+        gmArc();
     };
 
     $('#geozi').onclick = () => gmZoomAt(gmCW / 2, gmCH / 2, 1.6);
@@ -1873,7 +1906,9 @@ function dash() {
     const prevStart = Date.now() - (2 * n - 1) * 864e5;
     const partial = firstTs > prevStart;
 
-    const kd = (c, p) => {
+    const kd = (c, p) => kpiDelta(c, p);
+
+    const kdPartial = (c, p) => {
         const h = kpiDelta(c, p);
 
         return partial && h
@@ -2012,12 +2047,13 @@ function dash() {
                     <span><i style="background:var(--high)"></i>High only</span>
                     <span><i style="border:2px solid var(--new);background:none"></i>New: fast sonar</span>
                     <span><i style="background:none;border:2px dashed var(--mut)"></i>Blocked</span>
-                    <span><i style="background:var(--srv);border-radius:2px"></i>Server</span>
+                    <span><i style="background:var(--live)"></i>Server</span>
                 </div>
 
                 <div class="geozoom">
                     <button id="geozi" title="Zoom in">+</button>
                     <button id="geozo" title="Zoom out">&minus;</button>
+                    <button id="geoarcs" title="Show or hide all attack lines" class="${S.mapArcs ? 'on' : ''}">Lines</button>
                     <button id="geozr" title="Reset view">Reset</button>
                 </div>
             </div>
