@@ -1177,11 +1177,19 @@ function gmPlace() {
 
     if (gs) {
         const [sx, sy] = geoProject(GM_SRV[0], GM_SRV[1]);
-        gs.setAttribute('transform', `translate(${sx} ${sy}) scale(${sc})`);
+        gs.setAttribute('transform', `translate(${sx} ${sy}) scale(${sc}) translate(16 -16)`);
     }
 }
 
 function gmHeat() {
+    const he = $('#geoheat');
+
+    if (he) {
+        he.innerHTML = '';
+    }
+
+    return;
+
     const v = gmVisible();
     const byC = {};
 
@@ -1206,7 +1214,7 @@ function gmHeat() {
     Object.values(byC).forEach(o => {
         const t = o.c / mx;
 
-        g += `<circle cx="${o.x / o.n}" cy="${o.y / o.n}" r="${(10 + t * 34).toFixed(1)}" ` +
+        g += `<circle cx="${o.x / o.n}" cy="${o.y / o.n}" r="${(7 + t * 18).toFixed(1)}" ` +
             `fill="var(--pri)" opacity="${(.1 + t * .26).toFixed(2)}"/>`;
     });
 
@@ -1252,7 +1260,24 @@ function gmRing(rad, col, dur, delay, mx, op) {
         `</circle>`;
 }
 
+const gmDeb = (f, ms) => {
+    let t;
+
+    return e => {
+        const ev = { target: e.target };
+
+        clearTimeout(t);
+        t = setTimeout(() => f(ev), ms);
+    };
+};
+
 function gmPins(light) {
+    const gpEl = $('#geopins');
+
+    if (gpEl) {
+        gpEl.classList.toggle('dvin', !light);
+    }
+
     const v = gmVisible();
 
     if (S.mapSel && !v.find(r => r.ip === S.mapSel)) {
@@ -1291,7 +1316,7 @@ function gmPins(light) {
 
         const r = grp[0];
         const cn = gmCnt(r);
-        const rad = cn < 10 ? 5.5 : Math.min(12, 5.5 + (cn - 10) * .2);
+        const rad = 5.5;
         const c = gmCol(r);
         const isSel = r.ip === S.mapSel;
 
@@ -1314,8 +1339,8 @@ function gmPins(light) {
             `<circle r="${rad + 6}" fill="transparent"/></g>`;
     });
 
-    g += `<g id="geosrv" pointer-events="none"><rect x="-8.5" y="-8.5" width="17" height="17" rx="3.5" ` +
-        `fill="none" stroke="var(--srv)" stroke-width="2"/></g>`;
+    g += `<g id="geosrv" pointer-events="none"><rect x="-5" y="-5" width="10" height="10" rx="2" ` +
+        `fill="var(--srv)" stroke="#fff" stroke-width="1.4"/></g>`;
 
     const el = $('#geopins');
 
@@ -1334,14 +1359,14 @@ function gmPins(light) {
     gmDetail();
 }
 
-function gmDetail() {
+function gmDetail(ipOv) {
     const d = $('#geodet');
 
     if (!d) {
         return;
     }
 
-    const r = gmRows().find(x => x.ip === S.mapSel);
+    const r = gmRows().find(x => x.ip === (ipOv || S.mapSel));
 
     if (!r) {
         d.innerHTML = '<div class="geolb">Selected IP</div>' +
@@ -1608,6 +1633,7 @@ function initMap() {
         tip.style.left = (gmV.x + x * gmV.k) + 'px';
         tip.style.top = (gmV.y + y * gmV.k) + 'px';
         tip.style.opacity = 1;
+        gmSelect(r.ip);
     };
 
     gp.onmouseout = () => {
@@ -1623,7 +1649,7 @@ function initMap() {
         gmApply();
     };
 
-    $('#geofind').oninput = e => {
+    $('#geofind').oninput = gmDeb(e => {
         const q = e.target.value.trim().toLowerCase();
 
         if (!q) {
@@ -1642,7 +1668,7 @@ function initMap() {
 
         gmSelect(r.ip);
         gmFocusIp(r.ip);
-    };
+    }, 220);
 
     $('#geochips').onclick = e => {
         const b = e.target.closest('button');
@@ -2784,13 +2810,33 @@ document.addEventListener('click', async e => {
 
         // Apply bulk status change.
         else if (D.bapply) {
-            await post('/api/bulk', {
-                ids: [...S.sel],
-                status: $('#bst').value
+            const ids = new Set(S.sel);
+            const st = $('#bst').value;
+            const nowIso = new Date().toISOString();
+
+            // Show the change instantly; the server confirms in the background.
+            S.d.forEach(t => {
+                if (ids.has(t.id)) {
+                    t.status = st;
+
+                    if (st !== 'New' && !t.ack_ts) {
+                        t.ack_ts = nowIso;
+                    }
+
+                    if (S.CL.includes(st)) {
+                        t.overdue = false;
+                    }
+                }
             });
 
             S.sel.clear();
-            load(true);
+            S._ipStats = null;
+            render();
+
+            post('/api/bulk', {
+                ids: [...ids],
+                status: st
+            }).then(() => load(true), () => load(true));
         }
 
         // Bulk delete selected tickets.

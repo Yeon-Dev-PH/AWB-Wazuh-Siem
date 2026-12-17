@@ -1903,7 +1903,7 @@ h2 {
 
 /* bigger map */
 .dv .geomap {
-    height: clamp(360px, 52vh, 660px);
+    height: clamp(420px, 62vh, 780px);
 }
 
 @media (max-width: 760px) {
@@ -1919,6 +1919,8 @@ h2 {
     stroke-opacity: .45;
     stroke-width: .6;
     stroke-linejoin: round;
+    pointer-events: none;
+    shape-rendering: optimizeSpeed;
 }
 
 /* sonar: NEW = fast double ring, others = slow ambient ring */
@@ -2074,7 +2076,7 @@ h2 {
     display: grid;
     gap: 10px;
     grid-template-columns: 3.3fr 2.4fr 2.2fr 2fr;
-    height: clamp(190px, 28vh, 260px);
+    height: clamp(240px, 34vh, 340px);
     margin-bottom: 10px;
 }
 
@@ -2146,14 +2148,20 @@ h2 {
     display: flex;
     flex-direction: column;
     align-items: center;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--mut);
     text-align: center;
 }
 
 .dvdn svg {
-    width: 74px;
-    height: 74px;
+    width: 100%;
+    max-width: 150px;
+    height: auto;
+    aspect-ratio: 1;
+}
+
+.dvdr3 {
+    align-items: center;
 }
 
 .dvdn b {
@@ -2236,4 +2244,9 @@ h2 {
 /* trend colours: MORE alerts is bad (red), fewer is good (green) */
 .dv .dl.up { color: var(--crit); }
 .dv .dl.dn { color: var(--live); }
-.dv .dl.part { color: var(--mut); }
+.dv .dl.part.up { color: var(--crit); }
+.dv .dl.part.dn { color: var(--live); }
+
+/* smooth fade when the map filter / search changes the pins */
+.dvin .geopin { animation: dvin .3s ease both; }
+@keyframes dvin { from { opacity: 0; } to { opacity: 1; } }
